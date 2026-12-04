@@ -137,14 +137,7 @@ func newConfigTester(t *testing.T, creater func(payload map[string]interface{}, 
 	}
 
 	resp, err := callBackend(configPath, logical.ReadOperation, namePayload, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.IsError() {
-		t.Fatal(resp.Error())
-	}
-
-	conf := resp.Data
+	conf := requireResponseData(t, "read config", resp, err)
 	t.Log(conf)
 	if conf["name"] != configName {
 		t.Fatal("Got name = " + conf["name"].(string) + ", need " + configPath)
@@ -188,12 +181,7 @@ func TestCreateConfigMissingRequiredField(t *testing.T) {
 	for _, tc := range cases {
 		t.Run("missing_"+tc.field, func(t *testing.T) {
 			resp, err := createConfigDirect(t, tc.payload)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !resp.IsError() {
-				t.Fatalf("Expected error response for missing %s", tc.field)
-			}
+			requireAnyErrorResponse(t, resp, err)
 		})
 	}
 }
@@ -209,12 +197,7 @@ func TestCreateConfigPersistFailure(t *testing.T) {
 		"disable_tls": true,
 	}
 	resp, err := be.createConfig(context.Background(), &logical.Request{Storage: failStore}, configData(be, raw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !resp.IsError() {
-		t.Fatal("Expected error response when persist fails")
-	}
+	requireAnyErrorResponse(t, resp, err)
 }
 
 func TestUpdateConfig(t *testing.T) {
@@ -229,14 +212,9 @@ func TestUpdateConfig(t *testing.T) {
 	}
 
 	resp, err := callBackend(configPath, logical.ReadOperation, namePayload, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.IsError() {
-		t.Fatal(resp.Error())
-	}
-	if resp.Data["solace_user"] != updatedUser {
-		t.Fatal("Got user = " + resp.Data["solace_user"].(string) + ", need " + updatedUser)
+	data := requireResponseData(t, "read config", resp, err)
+	if data["solace_user"] != updatedUser {
+		t.Fatal("Got user = " + data["solace_user"].(string) + ", need " + updatedUser)
 	}
 }
 
@@ -256,23 +234,13 @@ func TestUpdateConfigPersistFailure(t *testing.T) {
 	}
 	failStore := &errorStorage{Storage: cfg.StorageView, failPut: true}
 	resp, err := be.updateConfig(context.Background(), &logical.Request{Storage: failStore}, configData(be, map[string]interface{}{"name": configName, "username": "newuser"}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !resp.IsError() {
-		t.Fatal("Expected error response when persist fails")
-	}
+	requireAnyErrorResponse(t, resp, err)
 }
 
 func TestDeleteConfigMissingName(t *testing.T) {
 	be, cfg := getTypedBackend(t)
 	resp, err := be.deleteConfig(context.Background(), &logical.Request{Storage: cfg.StorageView}, configData(be, map[string]interface{}{}))
-	if err != nil {
-		t.Fatalf("Expected nil error, got: %v", err)
-	}
-	if !resp.IsError() {
-		t.Fatal("Expected error response for missing name")
-	}
+	requireAnyErrorResponse(t, resp, err)
 }
 
 func TestDeleteConfigStorageError(t *testing.T) {

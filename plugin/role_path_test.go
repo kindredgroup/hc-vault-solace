@@ -80,26 +80,16 @@ func testRolePayload(name string) map[string]interface{} {
 func updateTestRole(t *testing.T, action string, data map[string]interface{}) (logical.Backend, *logical.BackendConfig, *logical.Response) {
 	t.Helper()
 	b, cfg := getBackend(t)
-	if _, err := createRole(b, cfg); err != nil {
-		t.Fatal(err)
-	}
+	createTestRole(t, b, cfg)
 
 	resp, err := callBackend(testRolePath, logical.UpdateOperation, data, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Expected response, got nil")
-	}
-	if resp.IsError() {
-		t.Fatalf("%s failed: %v", action, resp.Error())
-	}
+	requireResponseData(t, action, resp, err)
 	return b, cfg, resp
 }
 
 func TestListRoles(t *testing.T) {
 	b, cfg := getBackend(t)
-	createRole(b, cfg)
+	createTestRole(t, b, cfg)
 	if !fetchAndCheckRole(t, b, cfg, testRoleName) {
 		t.Fatal("Created role not found")
 	}
@@ -148,12 +138,7 @@ func TestListRolesMultiple(t *testing.T) {
 	for _, roleName := range roleNames {
 		pl := testRolePayload(roleName)
 		resp, err := callBackend("roles/"+roleName, logical.CreateOperation, pl, b, cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if resp.IsError() {
-			t.Fatalf("Failed to create role %s: %v", roleName, resp.Error())
-		}
+		requireSuccessResponse(t, "create role "+roleName, resp, err)
 	}
 
 	// List all roles
@@ -204,12 +189,7 @@ func TestListRolesAfterDelete(t *testing.T) {
 	roleName := "delete-from-list-role"
 	pl := testRolePayload(roleName)
 	resp, err := callBackend("roles/"+roleName, logical.CreateOperation, pl, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.IsError() {
-		t.Fatalf("Failed to create role: %v", resp.Error())
-	}
+	requireSuccessResponse(t, "create role "+roleName, resp, err)
 
 	// Verify role is in list
 	resp, err = b.HandleRequest(context.Background(), &logical.Request{
@@ -340,15 +320,7 @@ func TestCreateRoleStorageError(t *testing.T) {
 		Schema: be.pathRole().Fields,
 	}
 	resp, err := be.createRole(context.Background(), &logical.Request{Storage: failStore}, data)
-	if err != nil {
-		t.Fatalf("Unexpected error: %v", err)
-	}
-	if resp == nil {
-		t.Fatal("Expected error response, got nil")
-	}
-	if !resp.IsError() {
-		t.Fatal("Expected error response for storage Put failure")
-	}
+	requireAnyErrorResponse(t, resp, err)
 }
 
 // TestDeleteRoleStorageError tests deleteRole when Storage.Delete fails
@@ -357,10 +329,7 @@ func TestDeleteRoleStorageError(t *testing.T) {
 	be := b.(*backend)
 
 	// First create a role with normal storage
-	_, err := createRole(b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	createTestRole(t, b, cfg)
 
 	// Now try to delete with failing storage
 	failStore := &errorStorage{Storage: cfg.StorageView, failDelete: true}
@@ -370,15 +339,7 @@ func TestDeleteRoleStorageError(t *testing.T) {
 		Schema: be.pathRole().Fields,
 	}
 	resp, err := be.deleteRole(context.Background(), &logical.Request{Storage: failStore}, data)
-	if err != nil {
-		t.Fatalf("Unexpected error: %v", err)
-	}
-	if resp == nil {
-		t.Fatal("Expected error response, got nil")
-	}
-	if !resp.IsError() {
-		t.Fatal("Expected error response for storage Delete failure")
-	}
+	requireAnyErrorResponse(t, resp, err)
 }
 
 // TestUpdateRoleStorageError tests updateRole when Storage.Put fails
@@ -387,10 +348,7 @@ func TestUpdateRoleStorageError(t *testing.T) {
 	be := b.(*backend)
 
 	// First create a role with normal storage
-	_, err := createRole(b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	createTestRole(t, b, cfg)
 
 	// Now try to update with storage that fails on Put but not Get
 	failStore := &errorStorage{Storage: cfg.StorageView, failPut: true}
@@ -403,15 +361,7 @@ func TestUpdateRoleStorageError(t *testing.T) {
 		Schema: be.pathRole().Fields,
 	}
 	resp, err := be.updateRole(context.Background(), &logical.Request{Storage: failStore}, data)
-	if err != nil {
-		t.Fatalf("Unexpected error: %v", err)
-	}
-	if resp == nil {
-		t.Fatal("Expected error response, got nil")
-	}
-	if !resp.IsError() {
-		t.Fatal("Expected error response for storage Put failure")
-	}
+	requireAnyErrorResponse(t, resp, err)
 }
 
 // TestUpdateRoleReadError tests updateRole when readRole returns an error
@@ -466,12 +416,7 @@ func TestUpdateRoleWithDifferentVpn(t *testing.T) {
 		"acl_profile": aclProfile(),
 	}
 	resp, err := callBackend("roles/vpn-change-role", logical.CreateOperation, pl, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.IsError() {
-		t.Fatalf("Create failed: %v", resp.Error())
-	}
+	requireSuccessResponse(t, "create role vpn-change-role", resp, err)
 
 	// Update with a "different" VPN value (still test VPN but triggers the branch)
 	data := &framework.FieldData{
@@ -482,15 +427,7 @@ func TestUpdateRoleWithDifferentVpn(t *testing.T) {
 		Schema: be.pathRole().Fields,
 	}
 	resp, err = be.updateRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, data)
-	if err != nil {
-		t.Fatalf("updateRole returned error: %v", err)
-	}
-	if resp == nil {
-		t.Fatal("Expected response, got nil")
-	}
-	if resp.IsError() {
-		t.Fatalf("updateRole failed: %v", resp.Error())
-	}
+	requireResponseData(t, "updateRole", resp, err)
 }
 
 // TestCreateRoleData2RoleError tests createRole when data2role fails
@@ -511,15 +448,7 @@ func TestCreateRoleData2RoleError(t *testing.T) {
 		Schema: be.pathRole().Fields,
 	}
 	resp, err := be.createRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, data)
-	if err != nil {
-		t.Fatalf("Unexpected error: %v", err)
-	}
-	if resp == nil {
-		t.Fatal("Expected error response, got nil")
-	}
-	if !resp.IsError() {
-		t.Fatal("Expected error response for empty name")
-	}
+	requireAnyErrorResponse(t, resp, err)
 }
 
 // TestUpdateRoleData2RoleErrorFromStorage tests updateRole when data2role fails on storage data
@@ -554,15 +483,7 @@ func TestUpdateRoleData2RoleErrorFromStorage(t *testing.T) {
 		Schema: be.pathRole().Fields,
 	}
 	resp, err := be.updateRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, data)
-	if err != nil {
-		t.Fatalf("Unexpected error: %v", err)
-	}
-	if resp == nil {
-		t.Fatal("Expected error response, got nil")
-	}
-	if !resp.IsError() {
-		t.Fatal("Expected error response for malformed storage data")
-	}
+	requireAnyErrorResponse(t, resp, err)
 }
 
 // TestUpdateRoleIsErrorResponse tests updateRole when readRole returns an error response
@@ -576,15 +497,7 @@ func TestUpdateRoleIsErrorResponse(t *testing.T) {
 		Schema: be.pathRole().Fields,
 	}
 	resp, err := be.updateRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, data)
-	if err != nil {
-		t.Fatalf("Unexpected error: %v", err)
-	}
-	if resp == nil {
-		t.Fatal("Expected error response, got nil")
-	}
-	if !resp.IsError() {
-		t.Fatal("Expected error response for missing name")
-	}
+	requireAnyErrorResponse(t, resp, err)
 }
 
 // TestRoleExCheckRoleExists tests roleExCheck when role exists
@@ -593,10 +506,7 @@ func TestRoleExCheckRoleExists(t *testing.T) {
 	be := b.(*backend)
 
 	// Create a role first
-	_, err := createRole(b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	createTestRole(t, b, cfg)
 
 	// Check if role exists
 	data := &framework.FieldData{
@@ -683,36 +593,13 @@ func TestRoleExCheckMissingName(t *testing.T) {
 func TestCreateRole(t *testing.T) {
 	b, cfg := getBackend(t)
 	resp, err := createRole(b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.IsError() {
-		t.Fatal(resp.Error())
-	}
-	if resp == nil {
-		t.Fatal("No response!")
-	}
-	t.Log(resp.Data)
+	requireResponseData(t, "create role", resp, err)
 
 	resp, err = callBackend(testRolePath, logical.ReadOperation, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.IsError() {
-		t.Fatal(resp.Error())
-	}
-	if resp == nil {
-		t.Fatal("No response!")
-	}
-	t.Log(resp.Data)
+	requireResponseData(t, "read role", resp, err)
 
 	resp, err = callBackend(testRolePath, logical.DeleteOperation, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.IsError() {
-		t.Fatal(resp.Error())
-	}
+	requireSuccessResponse(t, "delete role", resp, err)
 
 	resp, err = callBackend(testRolePath, logical.ReadOperation, b, cfg)
 	if resp != nil {
@@ -736,15 +623,7 @@ func TestCreateRoleMissingVpn(t *testing.T) {
 		// "vpn" is missing
 	}
 	resp, err := callBackend("roles/test-role-no-vpn", logical.CreateOperation, pl, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Expected error response, got nil")
-	}
-	if !resp.IsError() {
-		t.Fatal("Expected error response for missing vpn")
-	}
+	requireAnyErrorResponse(t, resp, err)
 }
 
 // TestCreateRoleMissingTTL tests createRole with missing TTL
@@ -760,15 +639,7 @@ func TestCreateRoleMissingTTL(t *testing.T) {
 		// "ttl" is missing (will be 0)
 	}
 	resp, err := callBackend("roles/test-role-no-ttl", logical.CreateOperation, pl, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Expected error response, got nil")
-	}
-	if !resp.IsError() {
-		t.Fatal("Expected error response for missing ttl")
-	}
+	requireAnyErrorResponse(t, resp, err)
 }
 
 // TestCreateRoleMissingConfigName tests createRole with missing config_name
@@ -784,15 +655,7 @@ func TestCreateRoleMissingConfigName(t *testing.T) {
 		// "config_name" is missing
 	}
 	resp, err := callBackend("roles/test-role-no-config", logical.CreateOperation, pl, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Expected error response, got nil")
-	}
-	if !resp.IsError() {
-		t.Fatal("Expected error response for missing config_name")
-	}
+	requireAnyErrorResponse(t, resp, err)
 }
 
 // TestCreateRoleWithExplicitGEPO tests createRole with explicit guaranteed_endpoint_permission_override
@@ -809,24 +672,11 @@ func TestCreateRoleWithExplicitGEPO(t *testing.T) {
 		"guaranteed_endpoint_permission_override": false, // Explicitly set to false
 	}
 	resp, err := callBackend("roles/test-role-gepo", logical.CreateOperation, pl, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Expected response, got nil")
-	}
-	if resp.IsError() {
-		t.Fatal(resp.Error())
-	}
+	requireResponseData(t, "create role test-role-gepo", resp, err)
 
 	// Read the role back and verify GEPO is false
 	resp, err = callBackend("roles/test-role-gepo", logical.ReadOperation, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Expected response, got nil")
-	}
+	requireResponseData(t, "read role test-role-gepo", resp, err)
 	gepo, ok := resp.Data["guaranteed_endpoint_permission_override"].(bool)
 	if !ok {
 		t.Fatal("guaranteed_endpoint_permission_override not found in response")
@@ -850,22 +700,10 @@ func TestReadRole(t *testing.T) {
 func createdTestRoleData(t *testing.T) map[string]interface{} {
 	t.Helper()
 	b, cfg := getBackend(t)
-	_, err := createRole(b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	createTestRole(t, b, cfg)
 
 	resp, err := callBackend(testRolePath, logical.ReadOperation, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Expected response, got nil")
-	}
-	if resp.IsError() {
-		t.Fatalf("Read failed: %v", resp.Error())
-	}
-	return resp.Data
+	return requireResponseData(t, "read role", resp, err)
 }
 
 func TestReadRoleReturnsName(t *testing.T) {
@@ -921,15 +759,7 @@ func TestReadRoleMissingName(t *testing.T) {
 		Schema: be.pathRole().Fields,
 	}
 	resp, err := be.readRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, emptyData)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Expected error response, got nil")
-	}
-	if !resp.IsError() {
-		t.Fatal("Expected error response for missing name")
-	}
+	requireAnyErrorResponse(t, resp, err)
 }
 
 // TestReadRoleWithFetchError tests readRole when fetchRole returns an error
@@ -972,21 +802,11 @@ func TestReadRoleAllFields(t *testing.T) {
 	pl["guaranteed_endpoint_permission_override"] = false
 	pl["subscription_manager"] = true
 	resp, err := callBackend("roles/full-role", logical.CreateOperation, pl, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.IsError() {
-		t.Fatalf("Create failed: %v", resp.Error())
-	}
+	requireSuccessResponse(t, "create role full-role", resp, err)
 
 	// Read and verify all fields
 	resp, err = callBackend("roles/full-role", logical.ReadOperation, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Expected response, got nil")
-	}
+	requireResponseData(t, "read role full-role", resp, err)
 
 	// Check all fields
 	expectedFields := []string{
@@ -1032,28 +852,15 @@ func TestDeleteRoleExisting(t *testing.T) {
 	b, cfg := getBackend(t)
 
 	// Create a role first
-	_, err := createRole(b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	createTestRole(t, b, cfg)
 
 	// Verify role exists
 	resp, err := callBackend(testRolePath, logical.ReadOperation, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Role was not created")
-	}
+	requireResponseData(t, "read role", resp, err)
 
 	// Delete the role
 	resp, err = callBackend(testRolePath, logical.DeleteOperation, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp != nil && resp.IsError() {
-		t.Fatalf("Delete failed: %v", resp.Error())
-	}
+	requireSuccessResponse(t, "delete role", resp, err)
 
 	// Verify role no longer exists
 	resp, err = callBackend(testRolePath, logical.ReadOperation, b, cfg)
@@ -1070,19 +877,11 @@ func TestDeleteRoleAndRecreate(t *testing.T) {
 	b, cfg := getBackend(t)
 
 	// Create a role
-	_, err := createRole(b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	createTestRole(t, b, cfg)
 
 	// Delete the role
 	resp, err := callBackend(testRolePath, logical.DeleteOperation, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp != nil && resp.IsError() {
-		t.Fatalf("Delete failed: %v", resp.Error())
-	}
+	requireSuccessResponse(t, "delete role", resp, err)
 
 	// Recreate the role with different settings
 	validPayload := getValidPayload()
@@ -1096,24 +895,11 @@ func TestDeleteRoleAndRecreate(t *testing.T) {
 		"username_prefix": "recreated",
 	}
 	resp, err = callBackend(testRolePath, logical.CreateOperation, pl, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Expected response, got nil")
-	}
-	if resp.IsError() {
-		t.Fatalf("Recreate failed: %v", resp.Error())
-	}
+	requireResponseData(t, "recreate role", resp, err)
 
 	// Verify recreated role has new settings
 	resp, err = callBackend(testRolePath, logical.ReadOperation, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Role was not recreated")
-	}
+	requireResponseData(t, "read recreated role", resp, err)
 	if resp.Data["username_prefix"].(string) != "recreated" {
 		t.Fatalf("Expected username_prefix 'recreated', got '%s'", resp.Data["username_prefix"].(string))
 	}
@@ -1130,23 +916,13 @@ func TestDeleteRoleMultiple(t *testing.T) {
 	for _, roleName := range roles {
 		pl := testRolePayload(roleName)
 		resp, err := callBackend("roles/"+roleName, logical.CreateOperation, pl, b, cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if resp.IsError() {
-			t.Fatalf("Failed to create role %s: %v", roleName, resp.Error())
-		}
+		requireSuccessResponse(t, "create role "+roleName, resp, err)
 	}
 
 	// Delete each role and verify
 	for _, roleName := range roles {
 		resp, err := callBackend("roles/"+roleName, logical.DeleteOperation, b, cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if resp != nil && resp.IsError() {
-			t.Fatalf("Delete failed for %s: %v", roleName, resp.Error())
-		}
+		requireSuccessResponse(t, "delete role "+roleName, resp, err)
 
 		// Verify deletion
 		resp, err = callBackend("roles/"+roleName, logical.ReadOperation, b, cfg)
@@ -1170,23 +946,12 @@ func TestDeleteRoleMissingName(t *testing.T) {
 		Schema: be.pathRole().Fields,
 	}
 	resp, err := be.deleteRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, emptyData)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Expected error response, got nil")
-	}
-	if !resp.IsError() {
-		t.Fatal("Expected error response for missing name")
-	}
+	requireAnyErrorResponse(t, resp, err)
 }
 
 func TestUpdateRole(t *testing.T) {
 	b, cfg := getBackend(t)
-	_, err := createRole(b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	createTestRole(t, b, cfg)
 	pl := map[string]interface{}{
 		"name":           testRoleName,
 		"ttl":            "0s",
@@ -1199,22 +964,9 @@ func TestUpdateRole(t *testing.T) {
 		Data:      pl,
 		Storage:   cfg.StorageView,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.IsError() {
-		t.Log(resp.Error())
-		t.Fatal("Writing role failed")
-	}
+	requireSuccessResponse(t, "update role", resp, err)
 	resp, err = callBackend(testRolePath, logical.ReadOperation, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.IsError() {
-		t.Log(resp.Data)
-		t.Fatal("Writing role failed")
-	}
-	t.Log(resp.Data)
+	requireResponseData(t, "read role", resp, err)
 	role := Role{
 		Vpn:                                  resp.Data["vpn"].(string),
 		TTL:                                  time.Duration(resp.Data["ttl"].(time.Duration)),
@@ -1253,24 +1005,11 @@ func TestUpdateRoleNonExistent(t *testing.T) {
 	pl := testRolePayload("new-role-via-update")
 	pl["username_prefix"] = "updatetest"
 	resp, err := callBackend("roles/new-role-via-update", logical.UpdateOperation, pl, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Expected response, got nil")
-	}
-	if resp.IsError() {
-		t.Fatalf("Update (create) failed: %v", resp.Error())
-	}
+	requireResponseData(t, "update (create) role", resp, err)
 
 	// Verify role was created
 	resp, err = callBackend("roles/new-role-via-update", logical.ReadOperation, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Role was not created via update")
-	}
+	requireResponseData(t, "read role new-role-via-update", resp, err)
 }
 
 // TestUpdateRoleVpn tests updating the VPN field
@@ -1307,9 +1046,7 @@ func TestUpdateRoleUsernamePrefix(t *testing.T) {
 
 	// Verify the update
 	resp, err := callBackend(testRolePath, logical.ReadOperation, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireSuccessResponse(t, "read role", resp, err)
 	if resp.Data["username_prefix"].(string) != newPrefix {
 		t.Fatalf("Expected username_prefix '%s', got '%s'", newPrefix, resp.Data["username_prefix"].(string))
 	}
@@ -1325,9 +1062,7 @@ func TestUpdateRoleGEPO(t *testing.T) {
 
 	// Verify the update
 	resp, err := callBackend(testRolePath, logical.ReadOperation, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireSuccessResponse(t, "read role", resp, err)
 	if resp.Data["guaranteed_endpoint_permission_override"].(bool) != false {
 		t.Fatal("Expected GEPO to be false after update")
 	}
@@ -1343,9 +1078,7 @@ func TestUpdateRoleSubscriptionManager(t *testing.T) {
 
 	// Verify the update
 	resp, err := callBackend(testRolePath, logical.ReadOperation, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireSuccessResponse(t, "read role", resp, err)
 	if resp.Data["subscription_manager"].(bool) != true {
 		t.Fatal("Expected subscription_manager to be true after update")
 	}
@@ -1366,9 +1099,7 @@ func TestUpdateRoleMultipleFields(t *testing.T) {
 
 	// Verify all updates
 	resp, err := callBackend(testRolePath, logical.ReadOperation, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireSuccessResponse(t, "read role", resp, err)
 	if resp.Data["username_prefix"].(string) != newPrefix {
 		t.Fatalf("Expected username_prefix '%s', got '%s'", newPrefix, resp.Data["username_prefix"].(string))
 	}
