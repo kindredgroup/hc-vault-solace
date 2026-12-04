@@ -1,7 +1,6 @@
 package solace
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
@@ -18,7 +17,7 @@ func TestGetClientFail(t *testing.T) {
 		t.Error("non-existing host: got back client")
 	}
 	if err == nil {
-		t.Error("non-existing host: err != nil")
+		t.Error("non-existing host: expected an error")
 	}
 }
 
@@ -32,7 +31,7 @@ func TestGetClient(t *testing.T) {
 		t.Error(err)
 	}
 	createRole(b, cfg)
-	userPath := fmt.Sprintf("user/%s", testUser)
+	userPath := "user/" + testUser
 	// We expect CallBackend() to fail if something goes wrong with the SEMP client configuration
 	resp, err := callBackend(userPath, logical.CreateOperation, getUserPayload(), b, cfg)
 	if err != nil {
@@ -53,91 +52,80 @@ func TestGetClient(t *testing.T) {
 
 }
 
-func TestIsActive(t *testing.T) {
-	cfg := &solaceConfig{
+func activeTestConfig() *solaceConfig {
+	return &solaceConfig{
 		SolaceHost: solaceHost,
 		SolacePath: "",
 		SolaceUser: basicAuthUser(),
 		SolacePwd:  basicAuthPwd(),
 		DisableTLS: true,
 	}
+}
+
+func TestIsActiveReturnsTrueForPrimaryBroker(t *testing.T) {
+	cfg := activeTestConfig()
 	b, _ := getBackend(t)
-	r := isActive(cfg.SolaceHost, cfg, b.Logger())
-	if !r {
+	if !isActive(cfg.SolaceHost, cfg, b.Logger()) {
 		t.Fatal("Message spool is not enabled?")
 	}
+}
+
+func TestIsActiveReturnsFalseForLocalhost(t *testing.T) {
+	cfg := activeTestConfig()
 	cfg.DisableTLS = false
 	cfg.SolaceHost = "localhost"
-	r = isActive(cfg.SolaceHost, cfg, b.Logger())
-	if r {
+	b, _ := getBackend(t)
+	if isActive(cfg.SolaceHost, cfg, b.Logger()) {
 		t.Fatal("This should have failed on local dev env")
 	}
+}
+
+func TestIsActiveReturnsFalseWithoutHost(t *testing.T) {
+	cfg := activeTestConfig()
+	cfg.DisableTLS = false
 	cfg.SolaceHost = ""
-	r = isActive("", cfg, b.Logger())
-	if r {
+	b, _ := getBackend(t)
+	if isActive(cfg.SolaceHost, cfg, b.Logger()) {
 		t.Fatal("No host, should have failed")
 	}
 }
 
-func TestGetSchemes(t *testing.T) {
+func TestGetSchemeAndSchemes(t *testing.T) {
 	tests := []struct {
-		name       string
-		disableTLS bool
-		want       []string
+		name        string
+		disableTLS  bool
+		wantScheme  string
+		wantSchemes []string
 	}{
 		{
-			name:       "TLS enabled",
-			disableTLS: false,
-			want:       []string{"http", "https"},
+			name:        "TLS enabled",
+			disableTLS:  false,
+			wantScheme:  "https",
+			wantSchemes: []string{"http", "https"},
 		},
 		{
-			name:       "TLS disabled",
-			disableTLS: true,
-			want:       []string{"http"},
+			name:        "TLS disabled",
+			disableTLS:  true,
+			wantScheme:  "http",
+			wantSchemes: []string{"http"},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := &solaceConfig{DisableTLS: tt.disableTLS}
-			got := getSchemes(cfg)
-			if len(got) != len(tt.want) {
-				t.Errorf("getSchemes() = %v, want %v", got, tt.want)
+			gotSchemes := getSchemes(cfg)
+			if len(gotSchemes) != len(tt.wantSchemes) {
+				t.Errorf("getSchemes() = %v, want %v", gotSchemes, tt.wantSchemes)
 				return
 			}
-			for i, v := range got {
-				if v != tt.want[i] {
-					t.Errorf("getSchemes()[%d] = %v, want %v", i, v, tt.want[i])
+			for i, scheme := range gotSchemes {
+				if scheme != tt.wantSchemes[i] {
+					t.Errorf("getSchemes()[%d] = %v, want %v", i, scheme, tt.wantSchemes[i])
 				}
 			}
-		})
-	}
-}
-
-func TestGetScheme(t *testing.T) {
-	tests := []struct {
-		name       string
-		disableTLS bool
-		want       string
-	}{
-		{
-			name:       "TLS enabled",
-			disableTLS: false,
-			want:       "https",
-		},
-		{
-			name:       "TLS disabled",
-			disableTLS: true,
-			want:       "http",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cfg := &solaceConfig{DisableTLS: tt.disableTLS}
-			got := getScheme(cfg)
-			if got != tt.want {
-				t.Errorf("getScheme() = %v, want %v", got, tt.want)
+			if gotScheme := getScheme(cfg); gotScheme != tt.wantScheme {
+				t.Errorf("getScheme() = %v, want %v", gotScheme, tt.wantScheme)
 			}
 		})
 	}
