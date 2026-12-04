@@ -835,6 +835,28 @@ func TestUpdateRole(t *testing.T) {
 	}
 }
 
+func TestUpdateRolePreservesTTLWhenOmitted(t *testing.T) {
+	b, cfg := getBackend(t)
+	createTestRole(t, b, cfg)
+
+	resp, err := callBackend(testRolePath, logical.ReadOperation, b, cfg)
+	initialData := requireResponseData(t, "read role before partial update", resp, err)
+	initialTTL := initialData["ttl"].(time.Duration)
+	if initialTTL == 0 {
+		t.Fatal("expected test role to have a nonzero TTL")
+	}
+
+	resp, err = callBackend(testRolePath, logical.UpdateOperation, map[string]interface{}{
+		"name":            testRoleName,
+		"username_prefix": "updated-prefix",
+	}, b, cfg)
+	updatedData := requireResponseData(t, "update role without TTL", resp, err)
+
+	if got := updatedData["ttl"].(time.Duration); got != initialTTL {
+		t.Errorf("ttl = %s, want unchanged TTL %s", got, initialTTL)
+	}
+}
+
 // TestUpdateRoleNonExistent tests updateRole when role doesn't exist (should create it)
 func TestUpdateRoleNonExistent(t *testing.T) {
 	b, cfg := getBackend(t)

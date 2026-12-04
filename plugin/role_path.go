@@ -249,8 +249,10 @@ func (b *backend) updateRole(ctx context.Context, req *logical.Request, data *fr
 		role.Vpn = roleToUpdate.Vpn
 	}
 
-	if role.TTL != roleToUpdate.TTL {
+	if _, ok := req.Data["ttl"]; ok {
 		role.TTL = roleToUpdate.TTL
+	} else {
+		role.TTL = resp.Data["ttl"].(time.Duration)
 	}
 
 	if role.ConfigName != roleToUpdate.ConfigName && len(roleToUpdate.ConfigName) > 0 {
