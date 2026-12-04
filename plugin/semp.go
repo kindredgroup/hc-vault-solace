@@ -23,12 +23,13 @@ const (
 )
 
 // getSchemes returns the URL schemes to use based on TLS configuration.
-// Returns ["http"] if TLS is disabled, ["http", "https"] otherwise.
+// Returns ["http"] if TLS is disabled, ["https"] otherwise so the SEMP v2
+// client can never fall back to plaintext when TLS is expected.
 func getSchemes(cfg *solaceConfig) []string {
 	if cfg.DisableTLS {
 		return []string{"http"}
 	}
-	return []string{"http", "https"}
+	return []string{"https"}
 }
 
 // getScheme returns a single URL scheme based on TLS configuration.

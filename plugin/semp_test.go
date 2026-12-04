@@ -156,7 +156,7 @@ func TestGetSchemeAndSchemes(t *testing.T) {
 			name:        "TLS enabled",
 			disableTLS:  false,
 			wantScheme:  "https",
-			wantSchemes: []string{"http", "https"},
+			wantSchemes: []string{"https"},
 		},
 		{
 			name:        "TLS disabled",
