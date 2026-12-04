@@ -185,28 +185,47 @@ func (b *backend) rotateCreds(ctx context.Context, req *logical.Request, data *f
 
 }
 
+// secretInternalString returns the string stored under key in the secret's
+// internal data, or "" when absent.
+func secretInternalString(secret *logical.Secret, key string) string {
+	if secret == nil {
+		return ""
+	}
+	s, _ := secret.InternalData[key].(string)
+	return s
+}
+
 func (b *backend) revokeCreds(ctx context.Context, req *logical.Request, data *framework.FieldData) (*logical.Response, error) {
 	logger := b.Backend.Logger()
 	logger.Debug("revokeCreds", "path", req.Path)
 
-	// FIXME: check if username is in the secret passed with the call.
-	userRaw, ok := data.GetOk("username")
-	if !ok {
-		return logical.ErrorResponse("username is required"), nil
+	// The lease's internal data is authoritative; request data is only a
+	// fallback for leases issued before internal data carried these fields.
+	username := secretInternalString(req.Secret, "username")
+	if username == "" {
+		userRaw, ok := data.GetOk("username")
+		if !ok {
+			return logical.ErrorResponse("username is required"), nil
+		}
+		username = userRaw.(string)
 	}
 
-	roleRaw, ok := data.GetOk("role")
-	if !ok {
-		return logical.ErrorResponse("role is required"), nil
+	roleName := secretInternalString(req.Secret, "role")
+	if roleName == "" {
+		roleRaw, ok := data.GetOk("role")
+		if !ok {
+			return logical.ErrorResponse("role is required"), nil
+		}
+		roleName = roleRaw.(string)
 	}
-	role, err := b.fetchRole(ctx, req, roleRaw.(string))
+	role, err := b.fetchRole(ctx, req, roleName)
 	if err != nil {
 		logger.Error("revokeCreds", "error", err)
 		return nil, err
 	}
 	if role == nil {
-		logger.Error("revokeCreds", "role not found", roleRaw.(string))
-		return logical.ErrorResponse("role not found", "role", roleRaw.(string)), nil
+		logger.Error("revokeCreds", "role not found", roleName)
+		return logical.ErrorResponse("role not found", "role", roleName), nil
 	}
 
 	cfg, err := b.fetchConfig(ctx, req, confData(role.ConfigName))
@@ -218,8 +237,8 @@ func (b *backend) revokeCreds(ctx context.Context, req *logical.Request, data *f
 		return logical.ErrorResponse("config not found", "config", role.ConfigName), nil
 	}
 
-	logger.Info("revokeCreds: revoking user", "username", userRaw.(string), "role", role)
-	_, err = deleteSolaceUser(role, cfg, userRaw.(string), logger)
+	logger.Info("revokeCreds: revoking user", "username", username, "role", role)
+	_, err = deleteSolaceUser(role, cfg, username, logger)
 	if err != nil {
 		logger.Error("revokeCreds", "error", err)
 		return nil, err

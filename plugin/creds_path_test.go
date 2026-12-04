@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -299,6 +300,47 @@ func TestCredentialOperationsRejectMissingConfig(t *testing.T) {
 			resp, err := tt.call(be, cfg.StorageView)
 			requireErrorResponse(t, resp, err, "config not found")
 		})
+	}
+}
+
+// TestRevokeCredsPrefersSecretInternalData ensures revocation deletes the user
+// recorded in the lease's internal data, not whatever arrives in request data.
+func TestRevokeCredsPrefersSecretInternalData(t *testing.T) {
+	var mu sync.Mutex
+	var deleted []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			mu.Lock()
+			deleted = append(deleted, r.URL.Path)
+			mu.Unlock()
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"meta":{"responseCode":200}}`))
+	}))
+	defer server.Close()
+
+	be, cfg := getTypedBackend(t)
+	createTestRole(t, be, cfg)
+	writeSEMPTestConfig(t, cfg.StorageView, strings.TrimPrefix(server.URL, "http://"))
+
+	secret := &logical.Secret{InternalData: map[string]interface{}{
+		"secret_type": SecretType,
+		"username":    "internal-user",
+		"role":        testRoleName,
+	}}
+	req := &logical.Request{Operation: logical.RevokeOperation, Path: "creds/", Storage: cfg.StorageView, Secret: secret}
+	_, err := be.revokeCreds(context.Background(), req, &framework.FieldData{
+		Raw:    map[string]interface{}{"username": "stale-user", "role": testRoleName},
+		Schema: be.secretCreds().Fields,
+	})
+	if err != nil {
+		t.Fatalf("revokeCreds: %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(deleted) != 1 || !strings.Contains(deleted[0], "internal-user") {
+		t.Errorf("deleted paths = %v, want exactly one delete of internal-user", deleted)
 	}
 }
 
