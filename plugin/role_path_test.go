@@ -67,6 +67,36 @@ func createRole(b logical.Backend, cfg *logical.BackendConfig) (*logical.Respons
 	return callBackend(testRolePath, logical.CreateOperation, pl, b, cfg)
 }
 
+func testRolePayload(name string) map[string]interface{} {
+	return map[string]interface{}{
+		"name":        name,
+		"vpn":         testVpn(),
+		"ttl":         credTTL,
+		"config_name": "default",
+		"acl_profile": aclProfile(),
+	}
+}
+
+func updateTestRole(t *testing.T, action string, data map[string]interface{}) (logical.Backend, *logical.BackendConfig, *logical.Response) {
+	t.Helper()
+	b, cfg := getBackend(t)
+	if _, err := createRole(b, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := callBackend(testRolePath, logical.UpdateOperation, data, b, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp == nil {
+		t.Fatal("Expected response, got nil")
+	}
+	if resp.IsError() {
+		t.Fatalf("%s failed: %v", action, resp.Error())
+	}
+	return b, cfg, resp
+}
+
 func TestListRoles(t *testing.T) {
 	b, cfg := getBackend(t)
 	createRole(b, cfg)
@@ -116,13 +146,7 @@ func TestListRolesMultiple(t *testing.T) {
 	// Create multiple roles
 	roleNames := []string{"list-role-a", "list-role-b", "list-role-c"}
 	for _, roleName := range roleNames {
-		pl := map[string]interface{}{
-			"name":        roleName,
-			"vpn":         testVpn(),
-			"ttl":         credTTL,
-			"config_name": "default",
-			"acl_profile": aclProfile(),
-		}
+		pl := testRolePayload(roleName)
 		resp, err := callBackend("roles/"+roleName, logical.CreateOperation, pl, b, cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -178,13 +202,7 @@ func TestListRolesAfterDelete(t *testing.T) {
 
 	// Create a role
 	roleName := "delete-from-list-role"
-	pl := map[string]interface{}{
-		"name":        roleName,
-		"vpn":         testVpn(),
-		"ttl":         credTTL,
-		"config_name": "default",
-		"acl_profile": aclProfile(),
-	}
+	pl := testRolePayload(roleName)
 	resp, err := callBackend("roles/"+roleName, logical.CreateOperation, pl, b, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -932,17 +950,12 @@ func TestReadRoleAllFields(t *testing.T) {
 	writeConfig(validPayload, b, cfg)
 
 	// Create a role with all fields set
-	pl := map[string]interface{}{
-		"name":            "full-role",
-		"vpn":             testVpn(),
-		"ttl":             3600,
-		"config_name":     "default",
-		"acl_profile":     aclProfile(),
-		"client_profile":  clientProfile(),
-		"username_prefix": "fulltest",
-		"guaranteed_endpoint_permission_override": false,
-		"subscription_manager":                    true,
-	}
+	pl := testRolePayload("full-role")
+	pl["ttl"] = 3600
+	pl["client_profile"] = clientProfile()
+	pl["username_prefix"] = "fulltest"
+	pl["guaranteed_endpoint_permission_override"] = false
+	pl["subscription_manager"] = true
 	resp, err := callBackend("roles/full-role", logical.CreateOperation, pl, b, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -1100,13 +1113,7 @@ func TestDeleteRoleMultiple(t *testing.T) {
 	// Create multiple roles
 	roles := []string{"delete-test-role1", "delete-test-role2", "delete-test-role3"}
 	for _, roleName := range roles {
-		pl := map[string]interface{}{
-			"name":        roleName,
-			"vpn":         testVpn(),
-			"ttl":         credTTL,
-			"config_name": "default",
-			"acl_profile": aclProfile(),
-		}
+		pl := testRolePayload(roleName)
 		resp, err := callBackend("roles/"+roleName, logical.CreateOperation, pl, b, cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -1228,14 +1235,8 @@ func TestUpdateRoleNonExistent(t *testing.T) {
 	validPayload := getValidPayload()
 	writeConfig(validPayload, b, cfg)
 
-	pl := map[string]interface{}{
-		"name":            "new-role-via-update",
-		"vpn":             testVpn(),
-		"ttl":             credTTL,
-		"config_name":     "default",
-		"acl_profile":     aclProfile(),
-		"username_prefix": "updatetest",
-	}
+	pl := testRolePayload("new-role-via-update")
+	pl["username_prefix"] = "updatetest"
 	resp, err := callBackend("roles/new-role-via-update", logical.UpdateOperation, pl, b, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -1259,27 +1260,11 @@ func TestUpdateRoleNonExistent(t *testing.T) {
 
 // TestUpdateRoleVpn tests updating the VPN field
 func TestUpdateRoleVpn(t *testing.T) {
-	b, cfg := getBackend(t)
-	_, err := createRole(b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	newVpn := "othervpn"
-	pl := map[string]interface{}{
+	_, _, resp := updateTestRole(t, "Update VPN", map[string]interface{}{
 		"name": testRoleName,
 		"vpn":  newVpn,
-	}
-	resp, err := callBackend(testRolePath, logical.UpdateOperation, pl, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Expected response, got nil")
-	}
-	if resp.IsError() {
-		t.Fatalf("Update VPN failed: %v", resp.Error())
-	}
+	})
 	if resp.Data["vpn"] != newVpn {
 		t.Fatalf("Expected vpn=%s, got %s", newVpn, resp.Data["vpn"])
 	}
@@ -1287,27 +1272,11 @@ func TestUpdateRoleVpn(t *testing.T) {
 
 // TestUpdateRoleConfigName tests updating the config_name field
 func TestUpdateRoleConfigName(t *testing.T) {
-	b, cfg := getBackend(t)
-	_, err := createRole(b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	newConfigName := "otherconfig"
-	pl := map[string]interface{}{
+	_, _, resp := updateTestRole(t, "Update config_name", map[string]interface{}{
 		"name":        testRoleName,
 		"config_name": newConfigName,
-	}
-	resp, err := callBackend(testRolePath, logical.UpdateOperation, pl, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Expected response, got nil")
-	}
-	if resp.IsError() {
-		t.Fatalf("Update config_name failed: %v", resp.Error())
-	}
+	})
 	if resp.Data["config_name"] != newConfigName {
 		t.Fatalf("Expected config_name=%s, got %s", newConfigName, resp.Data["config_name"])
 	}
@@ -1315,30 +1284,14 @@ func TestUpdateRoleConfigName(t *testing.T) {
 
 // TestUpdateRoleUsernamePrefix tests updating the username_prefix field
 func TestUpdateRoleUsernamePrefix(t *testing.T) {
-	b, cfg := getBackend(t)
-	_, err := createRole(b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	newPrefix := "newprefix"
-	pl := map[string]interface{}{
+	b, cfg, _ := updateTestRole(t, "Update username_prefix", map[string]interface{}{
 		"name":            testRoleName,
 		"username_prefix": newPrefix,
-	}
-	resp, err := callBackend(testRolePath, logical.UpdateOperation, pl, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Expected response, got nil")
-	}
-	if resp.IsError() {
-		t.Fatalf("Update username_prefix failed: %v", resp.Error())
-	}
+	})
 
 	// Verify the update
-	resp, err = callBackend(testRolePath, logical.ReadOperation, b, cfg)
+	resp, err := callBackend(testRolePath, logical.ReadOperation, b, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1349,30 +1302,14 @@ func TestUpdateRoleUsernamePrefix(t *testing.T) {
 
 // TestUpdateRoleGEPO tests updating guaranteed_endpoint_permission_override
 func TestUpdateRoleGEPO(t *testing.T) {
-	b, cfg := getBackend(t)
-	_, err := createRole(b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	// Update GEPO to false
-	pl := map[string]interface{}{
+	b, cfg, _ := updateTestRole(t, "Update GEPO", map[string]interface{}{
 		"name": testRoleName,
 		"guaranteed_endpoint_permission_override": false,
-	}
-	resp, err := callBackend(testRolePath, logical.UpdateOperation, pl, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Expected response, got nil")
-	}
-	if resp.IsError() {
-		t.Fatalf("Update GEPO failed: %v", resp.Error())
-	}
+	})
 
 	// Verify the update
-	resp, err = callBackend(testRolePath, logical.ReadOperation, b, cfg)
+	resp, err := callBackend(testRolePath, logical.ReadOperation, b, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1383,30 +1320,14 @@ func TestUpdateRoleGEPO(t *testing.T) {
 
 // TestUpdateRoleSubscriptionManager tests updating subscription_manager
 func TestUpdateRoleSubscriptionManager(t *testing.T) {
-	b, cfg := getBackend(t)
-	_, err := createRole(b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	// Update subscription_manager to true
-	pl := map[string]interface{}{
+	b, cfg, _ := updateTestRole(t, "Update subscription_manager", map[string]interface{}{
 		"name":                 testRoleName,
 		"subscription_manager": true,
-	}
-	resp, err := callBackend(testRolePath, logical.UpdateOperation, pl, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Expected response, got nil")
-	}
-	if resp.IsError() {
-		t.Fatalf("Update subscription_manager failed: %v", resp.Error())
-	}
+	})
 
 	// Verify the update
-	resp, err = callBackend(testRolePath, logical.ReadOperation, b, cfg)
+	resp, err := callBackend(testRolePath, logical.ReadOperation, b, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1417,14 +1338,8 @@ func TestUpdateRoleSubscriptionManager(t *testing.T) {
 
 // TestUpdateRoleMultipleFields tests updating multiple fields at once
 func TestUpdateRoleMultipleFields(t *testing.T) {
-	b, cfg := getBackend(t)
-	_, err := createRole(b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	newPrefix := "multiupdate"
-	pl := map[string]interface{}{
+	b, cfg, _ := updateTestRole(t, "Update multiple fields", map[string]interface{}{
 		"name":                 testRoleName,
 		"ttl":                  100,
 		"acl_profile":          aclProfile(),
@@ -1432,20 +1347,10 @@ func TestUpdateRoleMultipleFields(t *testing.T) {
 		"username_prefix":      newPrefix,
 		"subscription_manager": true,
 		"guaranteed_endpoint_permission_override": false,
-	}
-	resp, err := callBackend(testRolePath, logical.UpdateOperation, pl, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Expected response, got nil")
-	}
-	if resp.IsError() {
-		t.Fatalf("Update multiple fields failed: %v", resp.Error())
-	}
+	})
 
 	// Verify all updates
-	resp, err = callBackend(testRolePath, logical.ReadOperation, b, cfg)
+	resp, err := callBackend(testRolePath, logical.ReadOperation, b, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1465,27 +1370,11 @@ func TestUpdateRoleMultipleFields(t *testing.T) {
 
 // TestUpdateRoleACLProfile tests updating the acl_profile field to a different value
 func TestUpdateRoleACLProfile(t *testing.T) {
-	b, cfg := getBackend(t)
-	_, err := createRole(b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	newACL := "other_acl_profile"
-	pl := map[string]interface{}{
+	_, _, resp := updateTestRole(t, "Update acl_profile", map[string]interface{}{
 		"name":        testRoleName,
 		"acl_profile": newACL,
-	}
-	resp, err := callBackend(testRolePath, logical.UpdateOperation, pl, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Expected response, got nil")
-	}
-	if resp.IsError() {
-		t.Fatalf("Update acl_profile failed: %v", resp.Error())
-	}
+	})
 	if resp.Data["acl_profile"].(string) != newACL {
 		t.Fatalf("Expected acl_profile=%s, got %s", newACL, resp.Data["acl_profile"])
 	}
