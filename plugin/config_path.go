@@ -142,10 +142,7 @@ func (b *backend) fetchConfig(ctx context.Context, req *logical.Request, data *f
 func (b *backend) createConfig(ctx context.Context, req *logical.Request, data *framework.FieldData) (*logical.Response, error) {
 	var solaceCfg solaceConfig
 	logger := b.Backend.Logger()
-	logger.Debug("createConfig", "path", req.Path, "req.Data", req.Data, "field data", data)
-	for key := range data.Raw {
-		logger.Trace("createConfig", "key", key, "value", data.Raw[key])
-	}
+	logger.Debug("createConfig", "path", req.Path)
 	solaceCfg.fromData(data)
 	if len(solaceCfg.Name) == 0 {
 		return logical.ErrorResponse("Name for specific configuration/backend is required"), nil
@@ -177,10 +174,6 @@ func (b *backend) createConfig(ctx context.Context, req *logical.Request, data *
 
 func (b *backend) updateConfig(ctx context.Context, req *logical.Request, data *framework.FieldData) (*logical.Response, error) {
 	logger := b.Backend.Logger()
-
-	for key := range data.Raw {
-		logger.Trace("updateConfig", "key", key, "value", data.Raw[key])
-	}
 
 	solaceCfg, err := b.fetchConfig(ctx, req, data)
 	if err != nil {

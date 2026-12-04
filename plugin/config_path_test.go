@@ -1,10 +1,12 @@
 package solace
 
 import (
+	"bytes"
 	"context"
 	"strings"
 	"testing"
 
+	hclog "github.com/hashicorp/go-hclog"
 	"github.com/hashicorp/vault/sdk/framework"
 	logical "github.com/hashicorp/vault/sdk/logical"
 )
@@ -39,6 +41,43 @@ var configName = strings.Split(configPath, "/")[1]
 
 func configData(be *backend, raw map[string]interface{}) *framework.FieldData {
 	return &framework.FieldData{Raw: raw, Schema: be.pathSolaceConfig().Fields}
+}
+
+// TestConfigOperationsDoNotLogPassword ensures the Solace admin password never
+// reaches the Vault server log, even at trace level.
+func TestConfigOperationsDoNotLogPassword(t *testing.T) {
+	const secretPwd = "sup3r-secret-log-pwd"
+
+	var buf bytes.Buffer
+	cf := logical.TestBackendConfig()
+	cf.StorageView = new(logical.InmemStorage)
+	cf.Logger = hclog.New(&hclog.LoggerOptions{Output: &buf, Level: hclog.Trace})
+	cf.System = &logical.StaticSystemView{}
+	b, err := Factory(context.Background(), cf)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	payload := map[string]interface{}{
+		"name":        configName,
+		"host":        "broker.example",
+		"username":    "admin-user",
+		"password":    secretPwd,
+		"disable_tls": true,
+	}
+	for _, op := range []logical.Operation{logical.CreateOperation, logical.UpdateOperation, logical.ReadOperation} {
+		resp, err := b.HandleRequest(context.Background(), &logical.Request{
+			Operation: op,
+			Path:      configPath,
+			Data:      payload,
+			Storage:   cf.StorageView,
+		})
+		requireSuccessResponse(t, string(op), resp, err)
+	}
+
+	if logs := buf.String(); strings.Contains(logs, secretPwd) {
+		t.Fatalf("password leaked into logs:\n%s", logs)
+	}
 }
 
 func TestListConfigs(t *testing.T) {

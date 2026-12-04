@@ -15,7 +15,9 @@ type solaceConfig struct {
 	DisableTLS bool
 }
 
-func (c *solaceConfig) String() string {
+// String redacts the admin password. It uses a value receiver so that both
+// solaceConfig values and pointers satisfy fmt.Stringer when logged.
+func (c solaceConfig) String() string {
 	return fmt.Sprintf("name=%s, solace_host=%s, solace_path=%s, solace_user=%s, solace_pwd=, disable_tls=%t", c.Name, c.SolaceHost, c.SolacePath, c.SolaceUser, c.DisableTLS)
 }
 
