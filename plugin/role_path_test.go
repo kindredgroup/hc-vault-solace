@@ -24,32 +24,24 @@ func roleData(be *backend, raw map[string]interface{}) *framework.FieldData {
 	return &framework.FieldData{Raw: raw, Schema: be.pathRole().Fields}
 }
 
-func fetchAndCheckOne(t *testing.T, b logical.Backend, cfg *logical.BackendConfig, path string, searchStr string) bool {
-	resp, err := b.HandleRequest(context.Background(), &logical.Request{
-		Operation: logical.ListOperation,
-		Path:      path,
-		Data:      nil,
-		Storage:   cfg.StorageView,
-	})
-	if err != nil {
-		t.Log(err)
-		return false
+// listKeys lists the given path and returns the response keys; nil when the list is empty.
+func listKeys(t *testing.T, b logical.Backend, cfg *logical.BackendConfig, path string) []string {
+	t.Helper()
+	resp, err := callBackend(path, logical.ListOperation, b, cfg)
+	requireSuccessResponse(t, "list "+path, resp, err)
+	if resp == nil {
+		t.Fatalf("list %s: missing response", path)
 	}
-	if resp.IsError() {
-		t.Log(resp.Error())
-		return false
+	if resp.Data == nil || resp.Data["keys"] == nil {
+		return nil
 	}
-	if (resp.Data == nil) || (resp.Data["keys"] == nil) {
-		t.Log("No roles found")
-		return false
-	}
+	return resp.Data["keys"].([]string)
+}
 
-	var out []string = resp.Data["keys"].([]string)
-	if out[0] != searchStr {
-		t.Log("String " + searchStr + " not found")
-		return false
-	}
-	return true
+func fetchAndCheckOne(t *testing.T, b logical.Backend, cfg *logical.BackendConfig, path string, searchStr string) bool {
+	t.Helper()
+	keys := listKeys(t, b, cfg, path)
+	return len(keys) > 0 && keys[0] == searchStr
 }
 
 func fetchAndCheckRole(t *testing.T, b logical.Backend, cfg *logical.BackendConfig, searchStr string) bool {
@@ -106,28 +98,9 @@ func TestListRoles(t *testing.T) {
 func TestListRolesEmpty(t *testing.T) {
 	b, cfg := getBackend(t)
 
-	resp, err := b.HandleRequest(context.Background(), &logical.Request{
-		Operation: logical.ListOperation,
-		Path:      "roles/",
-		Storage:   cfg.StorageView,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Expected response, got nil")
-	}
-	if resp.IsError() {
-		t.Fatalf("List failed: %v", resp.Error())
-	}
-
 	// Should return empty list or nil keys
-	keys, ok := resp.Data["keys"]
-	if ok && keys != nil {
-		keyList := keys.([]string)
-		if len(keyList) > 0 {
-			t.Fatalf("Expected empty list, got %d roles", len(keyList))
-		}
+	if keys := listKeys(t, b, cfg, "roles/"); len(keys) > 0 {
+		t.Fatalf("Expected empty list, got %d roles", len(keys))
 	}
 }
 
@@ -146,27 +119,7 @@ func TestListRolesMultiple(t *testing.T) {
 	}
 
 	// List all roles
-	resp, err := b.HandleRequest(context.Background(), &logical.Request{
-		Operation: logical.ListOperation,
-		Path:      "roles/",
-		Storage:   cfg.StorageView,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp == nil {
-		t.Fatal("Expected response, got nil")
-	}
-	if resp.IsError() {
-		t.Fatalf("List failed: %v", resp.Error())
-	}
-
-	keys, ok := resp.Data["keys"]
-	if !ok || keys == nil {
-		t.Fatal("Expected keys in response")
-	}
-
-	keyList := keys.([]string)
+	keyList := listKeys(t, b, cfg, "roles/")
 	if len(keyList) < len(roleNames) {
 		t.Fatalf("Expected at least %d roles, got %d", len(roleNames), len(keyList))
 	}
@@ -196,17 +149,8 @@ func TestListRolesAfterDelete(t *testing.T) {
 	requireSuccessResponse(t, "create role "+roleName, resp, err)
 
 	// Verify role is in list
-	resp, err = b.HandleRequest(context.Background(), &logical.Request{
-		Operation: logical.ListOperation,
-		Path:      "roles/",
-		Storage:   cfg.StorageView,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	keys := resp.Data["keys"].([]string)
 	found := false
-	for _, k := range keys {
+	for _, k := range listKeys(t, b, cfg, "roles/") {
 		if k == roleName {
 			found = true
 			break
@@ -218,26 +162,12 @@ func TestListRolesAfterDelete(t *testing.T) {
 
 	// Delete the role
 	resp, err = callBackend("roles/"+roleName, logical.DeleteOperation, b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireSuccessResponse(t, "delete role "+roleName, resp, err)
 
 	// Verify role is no longer in list
-	resp, err = b.HandleRequest(context.Background(), &logical.Request{
-		Operation: logical.ListOperation,
-		Path:      "roles/",
-		Storage:   cfg.StorageView,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if resp.Data["keys"] != nil {
-		keys = resp.Data["keys"].([]string)
-		for _, k := range keys {
-			if k == roleName {
-				t.Fatal("Deleted role should not be in list")
-			}
+	for _, k := range listKeys(t, b, cfg, "roles/") {
+		if k == roleName {
+			t.Fatal("Deleted role should not be in list")
 		}
 	}
 }
@@ -872,12 +802,7 @@ func TestUpdateRole(t *testing.T) {
 		"acl_profile":    aclProfile(),
 		"client_profile": clientProfile(),
 	}
-	resp, err := b.HandleRequest(context.Background(), &logical.Request{
-		Operation: logical.UpdateOperation,
-		Path:      testRolePath,
-		Data:      pl,
-		Storage:   cfg.StorageView,
-	})
+	resp, err := callBackend(testRolePath, logical.UpdateOperation, pl, b, cfg)
 	requireSuccessResponse(t, "update role", resp, err)
 	resp, err = callBackend(testRolePath, logical.ReadOperation, b, cfg)
 	requireResponseData(t, "read role", resp, err)
