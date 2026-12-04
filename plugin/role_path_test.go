@@ -277,8 +277,7 @@ func (e *errorStorage) List(ctx context.Context, prefix string) ([]string, error
 
 // TestListRolesStorageError tests listRoles when storage returns an error
 func TestListRolesStorageError(t *testing.T) {
-	b, cfg := getBackend(t)
-	be := b.(*backend)
+	be, cfg := getTypedBackend(t)
 
 	failStore := &errorStorage{Storage: cfg.StorageView, failList: true}
 
@@ -290,8 +289,7 @@ func TestListRolesStorageError(t *testing.T) {
 
 // TestFetchRoleStorageError tests fetchRole when Storage.Get fails
 func TestFetchRoleStorageError(t *testing.T) {
-	b, cfg := getBackend(t)
-	be := b.(*backend)
+	be, cfg := getTypedBackend(t)
 
 	failStore := &errorStorage{Storage: cfg.StorageView, failGet: true}
 
@@ -303,10 +301,9 @@ func TestFetchRoleStorageError(t *testing.T) {
 
 // TestCreateRoleStorageError tests createRole when Storage.Put fails
 func TestCreateRoleStorageError(t *testing.T) {
-	b, cfg := getBackend(t)
-	be := b.(*backend)
+	be, cfg := getTypedBackend(t)
 	validPayload := getValidPayload()
-	writeConfig(validPayload, b, cfg)
+	writeConfig(validPayload, be, cfg)
 
 	failStore := &errorStorage{Storage: cfg.StorageView, failPut: true}
 
@@ -325,11 +322,10 @@ func TestCreateRoleStorageError(t *testing.T) {
 
 // TestDeleteRoleStorageError tests deleteRole when Storage.Delete fails
 func TestDeleteRoleStorageError(t *testing.T) {
-	b, cfg := getBackend(t)
-	be := b.(*backend)
+	be, cfg := getTypedBackend(t)
 
 	// First create a role with normal storage
-	createTestRole(t, b, cfg)
+	createTestRole(t, be, cfg)
 
 	// Now try to delete with failing storage
 	failStore := &errorStorage{Storage: cfg.StorageView, failDelete: true}
@@ -344,11 +340,10 @@ func TestDeleteRoleStorageError(t *testing.T) {
 
 // TestUpdateRoleStorageError tests updateRole when Storage.Put fails
 func TestUpdateRoleStorageError(t *testing.T) {
-	b, cfg := getBackend(t)
-	be := b.(*backend)
+	be, cfg := getTypedBackend(t)
 
 	// First create a role with normal storage
-	createTestRole(t, b, cfg)
+	createTestRole(t, be, cfg)
 
 	// Now try to update with storage that fails on Put but not Get
 	failStore := &errorStorage{Storage: cfg.StorageView, failPut: true}
@@ -366,8 +361,7 @@ func TestUpdateRoleStorageError(t *testing.T) {
 
 // TestUpdateRoleReadError tests updateRole when readRole returns an error
 func TestUpdateRoleReadError(t *testing.T) {
-	b, cfg := getBackend(t)
-	be := b.(*backend)
+	be, cfg := getTypedBackend(t)
 
 	// Store invalid JSON to trigger readRole error
 	entry := &logical.StorageEntry{
@@ -402,10 +396,9 @@ func TestUpdateRoleReadError(t *testing.T) {
 
 // TestUpdateRoleWithDifferentVpn tests updateRole when VPN is changed
 func TestUpdateRoleWithDifferentVpn(t *testing.T) {
-	b, cfg := getBackend(t)
-	be := b.(*backend)
+	be, cfg := getTypedBackend(t)
 	validPayload := getValidPayload()
-	writeConfig(validPayload, b, cfg)
+	writeConfig(validPayload, be, cfg)
 
 	// Create a role
 	pl := map[string]interface{}{
@@ -415,7 +408,7 @@ func TestUpdateRoleWithDifferentVpn(t *testing.T) {
 		"config_name": "default",
 		"acl_profile": aclProfile(),
 	}
-	resp, err := callBackend("roles/vpn-change-role", logical.CreateOperation, pl, b, cfg)
+	resp, err := callBackend("roles/vpn-change-role", logical.CreateOperation, pl, be, cfg)
 	requireSuccessResponse(t, "create role vpn-change-role", resp, err)
 
 	// Update with a "different" VPN value (still test VPN but triggers the branch)
@@ -432,10 +425,9 @@ func TestUpdateRoleWithDifferentVpn(t *testing.T) {
 
 // TestCreateRoleData2RoleError tests createRole when data2role fails
 func TestCreateRoleData2RoleError(t *testing.T) {
-	b, cfg := getBackend(t)
-	be := b.(*backend)
+	be, cfg := getTypedBackend(t)
 	validPayload := getValidPayload()
-	writeConfig(validPayload, b, cfg)
+	writeConfig(validPayload, be, cfg)
 
 	// Create FieldData with empty name to trigger data2role error
 	data := &framework.FieldData{
@@ -453,8 +445,7 @@ func TestCreateRoleData2RoleError(t *testing.T) {
 
 // TestUpdateRoleData2RoleErrorFromStorage tests updateRole when data2role fails on storage data
 func TestUpdateRoleData2RoleErrorFromStorage(t *testing.T) {
-	b, cfg := getBackend(t)
-	be := b.(*backend)
+	be, cfg := getTypedBackend(t)
 
 	// Store a role with empty name in storage (malformed data)
 	// This will cause data2role to fail when reading from storage
@@ -488,8 +479,7 @@ func TestUpdateRoleData2RoleErrorFromStorage(t *testing.T) {
 
 // TestUpdateRoleIsErrorResponse tests updateRole when readRole returns an error response
 func TestUpdateRoleIsErrorResponse(t *testing.T) {
-	b, cfg := getBackend(t)
-	be := b.(*backend)
+	be, cfg := getTypedBackend(t)
 
 	// Call updateRole with missing name - readRole returns error response
 	data := &framework.FieldData{
@@ -502,11 +492,10 @@ func TestUpdateRoleIsErrorResponse(t *testing.T) {
 
 // TestRoleExCheckRoleExists tests roleExCheck when role exists
 func TestRoleExCheckRoleExists(t *testing.T) {
-	b, cfg := getBackend(t)
-	be := b.(*backend)
+	be, cfg := getTypedBackend(t)
 
 	// Create a role first
-	createTestRole(t, b, cfg)
+	createTestRole(t, be, cfg)
 
 	// Check if role exists
 	data := &framework.FieldData{
@@ -524,8 +513,7 @@ func TestRoleExCheckRoleExists(t *testing.T) {
 
 // TestRoleExCheckRoleNotExists tests roleExCheck when role doesn't exist
 func TestRoleExCheckRoleNotExists(t *testing.T) {
-	b, cfg := getBackend(t)
-	be := b.(*backend)
+	be, cfg := getTypedBackend(t)
 
 	// Check for non-existent role
 	data := &framework.FieldData{
@@ -543,8 +531,7 @@ func TestRoleExCheckRoleNotExists(t *testing.T) {
 
 // TestRoleExCheckReadError tests roleExCheck when readRole returns an error
 func TestRoleExCheckReadError(t *testing.T) {
-	b, cfg := getBackend(t)
-	be := b.(*backend)
+	be, cfg := getTypedBackend(t)
 
 	// Store invalid JSON to trigger readRole error
 	entry := &logical.StorageEntry{
@@ -572,8 +559,7 @@ func TestRoleExCheckReadError(t *testing.T) {
 
 // TestRoleExCheckMissingName tests roleExCheck when name is missing
 func TestRoleExCheckMissingName(t *testing.T) {
-	b, cfg := getBackend(t)
-	be := b.(*backend)
+	be, cfg := getTypedBackend(t)
 
 	// Call with empty data (no name)
 	data := &framework.FieldData{
@@ -750,8 +736,7 @@ func TestReadRoleReturnsSubscriptionManagerAsBool(t *testing.T) {
 
 // TestReadRoleMissingName tests readRole with missing name (direct call)
 func TestReadRoleMissingName(t *testing.T) {
-	b, cfg := getBackend(t)
-	be := b.(*backend)
+	be, cfg := getTypedBackend(t)
 
 	// Call readRole directly with empty FieldData (no name)
 	emptyData := &framework.FieldData{
@@ -764,8 +749,7 @@ func TestReadRoleMissingName(t *testing.T) {
 
 // TestReadRoleWithFetchError tests readRole when fetchRole returns an error
 func TestReadRoleWithFetchError(t *testing.T) {
-	b, cfg := getBackend(t)
-	be := b.(*backend)
+	be, cfg := getTypedBackend(t)
 
 	// Store invalid JSON to trigger fetchRole error
 	entry := &logical.StorageEntry{
@@ -937,8 +921,7 @@ func TestDeleteRoleMultiple(t *testing.T) {
 
 // TestDeleteRoleMissingName tests deleteRole with missing name (direct call)
 func TestDeleteRoleMissingName(t *testing.T) {
-	b, cfg := getBackend(t)
-	be := b.(*backend)
+	be, cfg := getTypedBackend(t)
 
 	// Call deleteRole directly with empty FieldData (no name)
 	emptyData := &framework.FieldData{
@@ -1128,8 +1111,7 @@ func TestUpdateRoleACLProfile(t *testing.T) {
 
 // TestFetchRoleLegacyFormat tests fetchRole with legacy Role1 format (TTL as string)
 func TestFetchRoleLegacyFormat(t *testing.T) {
-	b, cfg := getBackend(t)
-	be := b.(*backend)
+	be, cfg := getTypedBackend(t)
 
 	// Store a role in the legacy format (TTL as string instead of time.Duration)
 	legacyRole := map[string]interface{}{
@@ -1169,8 +1151,7 @@ func TestFetchRoleLegacyFormat(t *testing.T) {
 
 // TestFetchRoleInvalidJSON tests fetchRole with invalid JSON that fails both decoders
 func TestFetchRoleInvalidJSON(t *testing.T) {
-	b, cfg := getBackend(t)
-	be := b.(*backend)
+	be, cfg := getTypedBackend(t)
 
 	// Store invalid JSON directly in storage
 	entry := &logical.StorageEntry{
@@ -1191,8 +1172,7 @@ func TestFetchRoleInvalidJSON(t *testing.T) {
 
 // TestFetchRoleInvalidTTL tests fetchRole with legacy format but invalid TTL string
 func TestFetchRoleInvalidTTL(t *testing.T) {
-	b, cfg := getBackend(t)
-	be := b.(*backend)
+	be, cfg := getTypedBackend(t)
 
 	// Store a role in legacy format with invalid TTL
 	legacyRole := map[string]interface{}{
@@ -1222,8 +1202,7 @@ func TestFetchRoleInvalidTTL(t *testing.T) {
 
 // TestFetchRoleNotFound tests fetchRole when role doesn't exist
 func TestFetchRoleNotFound(t *testing.T) {
-	b, cfg := getBackend(t)
-	be := b.(*backend)
+	be, cfg := getTypedBackend(t)
 
 	// Fetch non-existent role
 	role, err := be.fetchRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, "non-existent-role")
