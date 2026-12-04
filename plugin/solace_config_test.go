@@ -1,8 +1,6 @@
 package solace
 
 import (
-	"github.com/hashicorp/vault/sdk/framework"
-	"strings"
 	"testing"
 )
 
@@ -31,18 +29,9 @@ func TestFromData(t *testing.T) {
 		"password": secondPassword,
 		"name":     "testConfig",
 	}
-	fd := &framework.FieldData{
-		Raw: d,
-	}
 
-	b, _ := getBackend(t)
-	var be *backend = b.(*backend)
-	for _, v := range be.Paths {
-		t.Log(v.Pattern)
-		if strings.Contains(v.Pattern, "config/(?P") {
-			fd.Schema = v.Fields
-		}
-	}
+	be, _ := getTypedBackend(t)
+	fd := configData(be, d)
 
 	cfg := solaceConfig{}
 	cfg.fromData(fd)
