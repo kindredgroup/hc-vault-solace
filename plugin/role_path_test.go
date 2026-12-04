@@ -20,6 +20,10 @@ const (
 	testUserPrefix                       = "slowBoring"
 )
 
+func roleData(be *backend, raw map[string]interface{}) *framework.FieldData {
+	return &framework.FieldData{Raw: raw, Schema: be.pathRole().Fields}
+}
+
 func fetchAndCheckOne(t *testing.T, b logical.Backend, cfg *logical.BackendConfig, path string, searchStr string) bool {
 	resp, err := b.HandleRequest(context.Background(), &logical.Request{
 		Operation: logical.ListOperation,
@@ -307,15 +311,12 @@ func TestCreateRoleStorageError(t *testing.T) {
 
 	failStore := &errorStorage{Storage: cfg.StorageView, failPut: true}
 
-	data := &framework.FieldData{
-		Raw: map[string]interface{}{
-			"name":        "storage-fail-role",
-			"vpn":         testVpn(),
-			"ttl":         credTTL,
-			"config_name": "default",
-		},
-		Schema: be.pathRole().Fields,
-	}
+	data := roleData(be, map[string]interface{}{
+		"name":        "storage-fail-role",
+		"vpn":         testVpn(),
+		"ttl":         credTTL,
+		"config_name": "default",
+	})
 	resp, err := be.createRole(context.Background(), &logical.Request{Storage: failStore}, data)
 	requireAnyErrorResponse(t, resp, err)
 }
@@ -330,10 +331,7 @@ func TestDeleteRoleStorageError(t *testing.T) {
 	// Now try to delete with failing storage
 	failStore := &errorStorage{Storage: cfg.StorageView, failDelete: true}
 
-	data := &framework.FieldData{
-		Raw:    map[string]interface{}{"name": testRoleName},
-		Schema: be.pathRole().Fields,
-	}
+	data := roleData(be, map[string]interface{}{"name": testRoleName})
 	resp, err := be.deleteRole(context.Background(), &logical.Request{Storage: failStore}, data)
 	requireAnyErrorResponse(t, resp, err)
 }
@@ -348,13 +346,10 @@ func TestUpdateRoleStorageError(t *testing.T) {
 	// Now try to update with storage that fails on Put but not Get
 	failStore := &errorStorage{Storage: cfg.StorageView, failPut: true}
 
-	data := &framework.FieldData{
-		Raw: map[string]interface{}{
-			"name":            testRoleName,
-			"username_prefix": "updated-prefix",
-		},
-		Schema: be.pathRole().Fields,
-	}
+	data := roleData(be, map[string]interface{}{
+		"name":            testRoleName,
+		"username_prefix": "updated-prefix",
+	})
 	resp, err := be.updateRole(context.Background(), &logical.Request{Storage: failStore}, data)
 	requireAnyErrorResponse(t, resp, err)
 }
@@ -374,13 +369,10 @@ func TestUpdateRoleReadError(t *testing.T) {
 	}
 
 	// Try to update the corrupted role
-	data := &framework.FieldData{
-		Raw: map[string]interface{}{
-			"name":            "update-corrupted-role",
-			"username_prefix": "newprefix",
-		},
-		Schema: be.pathRole().Fields,
-	}
+	data := roleData(be, map[string]interface{}{
+		"name":            "update-corrupted-role",
+		"username_prefix": "newprefix",
+	})
 	resp, err := be.updateRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, data)
 	// readRole returns (nil, error) for corrupted data, so updateRole should return error response
 	if err != nil {
@@ -412,13 +404,10 @@ func TestUpdateRoleWithDifferentVpn(t *testing.T) {
 	requireSuccessResponse(t, "create role vpn-change-role", resp, err)
 
 	// Update with a "different" VPN value (still test VPN but triggers the branch)
-	data := &framework.FieldData{
-		Raw: map[string]interface{}{
-			"name": "vpn-change-role",
-			"vpn":  testVpn(),
-		},
-		Schema: be.pathRole().Fields,
-	}
+	data := roleData(be, map[string]interface{}{
+		"name": "vpn-change-role",
+		"vpn":  testVpn(),
+	})
 	resp, err = be.updateRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, data)
 	requireResponseData(t, "updateRole", resp, err)
 }
@@ -430,15 +419,12 @@ func TestCreateRoleData2RoleError(t *testing.T) {
 	writeConfig(validPayload, be, cfg)
 
 	// Create FieldData with empty name to trigger data2role error
-	data := &framework.FieldData{
-		Raw: map[string]interface{}{
-			"name":        "", // Empty name triggers error in data2role
-			"vpn":         testVpn(),
-			"ttl":         credTTL,
-			"config_name": "default",
-		},
-		Schema: be.pathRole().Fields,
-	}
+	data := roleData(be, map[string]interface{}{
+		"name":        "", // Empty name triggers error in data2role
+		"vpn":         testVpn(),
+		"ttl":         credTTL,
+		"config_name": "default",
+	})
 	resp, err := be.createRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, data)
 	requireAnyErrorResponse(t, resp, err)
 }
@@ -466,13 +452,10 @@ func TestUpdateRoleData2RoleErrorFromStorage(t *testing.T) {
 	}
 
 	// Try to update - readRole will succeed but data2role on resp.Data will fail
-	data := &framework.FieldData{
-		Raw: map[string]interface{}{
-			"name":            "malformed-storage-role",
-			"username_prefix": "newprefix",
-		},
-		Schema: be.pathRole().Fields,
-	}
+	data := roleData(be, map[string]interface{}{
+		"name":            "malformed-storage-role",
+		"username_prefix": "newprefix",
+	})
 	resp, err := be.updateRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, data)
 	requireAnyErrorResponse(t, resp, err)
 }
@@ -482,10 +465,7 @@ func TestUpdateRoleIsErrorResponse(t *testing.T) {
 	be, cfg := getTypedBackend(t)
 
 	// Call updateRole with missing name - readRole returns error response
-	data := &framework.FieldData{
-		Raw:    map[string]interface{}{}, // No name - readRole returns error response
-		Schema: be.pathRole().Fields,
-	}
+	data := roleData(be, map[string]interface{}{})
 	resp, err := be.updateRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, data)
 	requireAnyErrorResponse(t, resp, err)
 }
@@ -498,10 +478,7 @@ func TestRoleExCheckRoleExists(t *testing.T) {
 	createTestRole(t, be, cfg)
 
 	// Check if role exists
-	data := &framework.FieldData{
-		Raw:    map[string]interface{}{"name": testRoleName},
-		Schema: be.pathRole().Fields,
-	}
+	data := roleData(be, map[string]interface{}{"name": testRoleName})
 	exists, err := be.roleExCheck(context.Background(), &logical.Request{Storage: cfg.StorageView}, data)
 	if err != nil {
 		t.Fatalf("roleExCheck returned error: %v", err)
@@ -516,10 +493,7 @@ func TestRoleExCheckRoleNotExists(t *testing.T) {
 	be, cfg := getTypedBackend(t)
 
 	// Check for non-existent role
-	data := &framework.FieldData{
-		Raw:    map[string]interface{}{"name": "non-existent-role"},
-		Schema: be.pathRole().Fields,
-	}
+	data := roleData(be, map[string]interface{}{"name": "non-existent-role"})
 	exists, err := be.roleExCheck(context.Background(), &logical.Request{Storage: cfg.StorageView}, data)
 	if err != nil {
 		t.Fatalf("roleExCheck returned error: %v", err)
@@ -544,10 +518,7 @@ func TestRoleExCheckReadError(t *testing.T) {
 	}
 
 	// Check for corrupted role
-	data := &framework.FieldData{
-		Raw:    map[string]interface{}{"name": "corrupted-excheck-role"},
-		Schema: be.pathRole().Fields,
-	}
+	data := roleData(be, map[string]interface{}{"name": "corrupted-excheck-role"})
 	exists, err := be.roleExCheck(context.Background(), &logical.Request{Storage: cfg.StorageView}, data)
 	if err == nil {
 		t.Fatal("Expected error from corrupted role, got nil")
@@ -562,10 +533,7 @@ func TestRoleExCheckMissingName(t *testing.T) {
 	be, cfg := getTypedBackend(t)
 
 	// Call with empty data (no name)
-	data := &framework.FieldData{
-		Raw:    map[string]interface{}{},
-		Schema: be.pathRole().Fields,
-	}
+	data := roleData(be, map[string]interface{}{})
 	exists, err := be.roleExCheck(context.Background(), &logical.Request{Storage: cfg.StorageView}, data)
 	// readRole returns error response for missing name, which becomes an error from roleExCheck
 	if err == nil {
@@ -739,10 +707,7 @@ func TestReadRoleMissingName(t *testing.T) {
 	be, cfg := getTypedBackend(t)
 
 	// Call readRole directly with empty FieldData (no name)
-	emptyData := &framework.FieldData{
-		Raw:    map[string]interface{}{},
-		Schema: be.pathRole().Fields,
-	}
+	emptyData := roleData(be, map[string]interface{}{})
 	resp, err := be.readRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, emptyData)
 	requireAnyErrorResponse(t, resp, err)
 }
@@ -762,10 +727,7 @@ func TestReadRoleWithFetchError(t *testing.T) {
 	}
 
 	// Try to read the corrupted role
-	data := &framework.FieldData{
-		Raw:    map[string]interface{}{"name": "corrupted-role"},
-		Schema: be.pathRole().Fields,
-	}
+	data := roleData(be, map[string]interface{}{"name": "corrupted-role"})
 	_, err = be.readRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, data)
 	if err == nil {
 		t.Fatal("Expected error for corrupted role data, got nil")
@@ -924,10 +886,7 @@ func TestDeleteRoleMissingName(t *testing.T) {
 	be, cfg := getTypedBackend(t)
 
 	// Call deleteRole directly with empty FieldData (no name)
-	emptyData := &framework.FieldData{
-		Raw:    map[string]interface{}{},
-		Schema: be.pathRole().Fields,
-	}
+	emptyData := roleData(be, map[string]interface{}{})
 	resp, err := be.deleteRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, emptyData)
 	requireAnyErrorResponse(t, resp, err)
 }
