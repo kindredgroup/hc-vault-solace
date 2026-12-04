@@ -65,13 +65,7 @@ func TestListConfigsStorageError(t *testing.T) {
 func TestReadConfigEmptyName(t *testing.T) {
 	be, cfg := getTypedBackend(t)
 
-	entry, err := logical.StorageEntryJSON(confStoragePrefix+"/emptyname", &solaceConfig{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.StorageView.Put(context.Background(), entry); err != nil {
-		t.Fatal(err)
-	}
+	putJSONEntry(t, cfg.StorageView, confStoragePrefix+"/emptyname", &solaceConfig{})
 
 	resp, err := be.readConfig(context.Background(), &logical.Request{Storage: cfg.StorageView}, configData(be, map[string]interface{}{"name": "emptyname"}))
 	if err != nil {
@@ -309,13 +303,7 @@ func TestConfExCheck(t *testing.T) {
 
 func TestConfExCheckReadError(t *testing.T) {
 	be, cfg := getTypedBackend(t)
-	entry := &logical.StorageEntry{
-		Key:   "conf/corrupted-config",
-		Value: []byte("{invalid json"),
-	}
-	if err := cfg.StorageView.Put(context.Background(), entry); err != nil {
-		t.Fatal(err)
-	}
+	putRawEntry(t, cfg.StorageView, "conf/corrupted-config", "{invalid json")
 	exists, err := be.confExCheck(context.Background(), &logical.Request{Storage: cfg.StorageView}, configData(be, map[string]interface{}{"name": "corrupted-config"}))
 	if err == nil {
 		t.Fatal("Expected error from corrupted config, got nil")

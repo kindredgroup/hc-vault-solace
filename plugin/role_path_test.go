@@ -359,14 +359,7 @@ func TestUpdateRoleReadError(t *testing.T) {
 	be, cfg := getTypedBackend(t)
 
 	// Store invalid JSON to trigger readRole error
-	entry := &logical.StorageEntry{
-		Key:   "roles/update-corrupted-role",
-		Value: []byte("{invalid json"),
-	}
-	err := cfg.StorageView.Put(context.Background(), entry)
-	if err != nil {
-		t.Fatal(err)
-	}
+	putRawEntry(t, cfg.StorageView, "roles/update-corrupted-role", "{invalid json")
 
 	// Try to update the corrupted role
 	data := roleData(be, map[string]interface{}{
@@ -442,14 +435,7 @@ func TestUpdateRoleData2RoleErrorFromStorage(t *testing.T) {
 		"config_name": "default",
 	}
 
-	entry, err := logical.StorageEntryJSON("roles/malformed-storage-role", malformedRole)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = cfg.StorageView.Put(context.Background(), entry)
-	if err != nil {
-		t.Fatal(err)
-	}
+	putJSONEntry(t, cfg.StorageView, "roles/malformed-storage-role", malformedRole)
 
 	// Try to update - readRole will succeed but data2role on resp.Data will fail
 	data := roleData(be, map[string]interface{}{
@@ -508,14 +494,7 @@ func TestRoleExCheckReadError(t *testing.T) {
 	be, cfg := getTypedBackend(t)
 
 	// Store invalid JSON to trigger readRole error
-	entry := &logical.StorageEntry{
-		Key:   "roles/corrupted-excheck-role",
-		Value: []byte("{invalid json"),
-	}
-	err := cfg.StorageView.Put(context.Background(), entry)
-	if err != nil {
-		t.Fatal(err)
-	}
+	putRawEntry(t, cfg.StorageView, "roles/corrupted-excheck-role", "{invalid json")
 
 	// Check for corrupted role
 	data := roleData(be, map[string]interface{}{"name": "corrupted-excheck-role"})
@@ -717,18 +696,11 @@ func TestReadRoleWithFetchError(t *testing.T) {
 	be, cfg := getTypedBackend(t)
 
 	// Store invalid JSON to trigger fetchRole error
-	entry := &logical.StorageEntry{
-		Key:   "roles/corrupted-role",
-		Value: []byte("{invalid json"),
-	}
-	err := cfg.StorageView.Put(context.Background(), entry)
-	if err != nil {
-		t.Fatal(err)
-	}
+	putRawEntry(t, cfg.StorageView, "roles/corrupted-role", "{invalid json")
 
 	// Try to read the corrupted role
 	data := roleData(be, map[string]interface{}{"name": "corrupted-role"})
-	_, err = be.readRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, data)
+	_, err := be.readRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, data)
 	if err == nil {
 		t.Fatal("Expected error for corrupted role data, got nil")
 	}
@@ -1082,14 +1054,7 @@ func TestFetchRoleLegacyFormat(t *testing.T) {
 		"ClientProfile": clientProfile(),
 	}
 
-	entry, err := logical.StorageEntryJSON("roles/legacy-role", legacyRole)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = cfg.StorageView.Put(context.Background(), entry)
-	if err != nil {
-		t.Fatal(err)
-	}
+	putJSONEntry(t, cfg.StorageView, "roles/legacy-role", legacyRole)
 
 	// Fetch the role - should trigger legacy format parsing
 	role, err := be.fetchRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, "legacy-role")
@@ -1113,17 +1078,10 @@ func TestFetchRoleInvalidJSON(t *testing.T) {
 	be, cfg := getTypedBackend(t)
 
 	// Store invalid JSON directly in storage
-	entry := &logical.StorageEntry{
-		Key:   "roles/invalid-role",
-		Value: []byte("{invalid json"),
-	}
-	err := cfg.StorageView.Put(context.Background(), entry)
-	if err != nil {
-		t.Fatal(err)
-	}
+	putRawEntry(t, cfg.StorageView, "roles/invalid-role", "{invalid json")
 
 	// Fetch should fail with decode error
-	_, err = be.fetchRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, "invalid-role")
+	_, err := be.fetchRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, "invalid-role")
 	if err == nil {
 		t.Fatal("Expected error for invalid JSON, got nil")
 	}
@@ -1143,17 +1101,10 @@ func TestFetchRoleInvalidTTL(t *testing.T) {
 		"ClientProfile": clientProfile(),
 	}
 
-	entry, err := logical.StorageEntryJSON("roles/invalid-ttl-role", legacyRole)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = cfg.StorageView.Put(context.Background(), entry)
-	if err != nil {
-		t.Fatal(err)
-	}
+	putJSONEntry(t, cfg.StorageView, "roles/invalid-ttl-role", legacyRole)
 
 	// Fetch should fail with parse duration error
-	_, err = be.fetchRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, "invalid-ttl-role")
+	_, err := be.fetchRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, "invalid-ttl-role")
 	if err == nil {
 		t.Fatal("Expected error for invalid TTL, got nil")
 	}

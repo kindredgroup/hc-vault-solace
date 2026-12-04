@@ -216,3 +216,22 @@ func requireErrorResponse(t *testing.T, resp *logical.Response, err error, want 
 		t.Fatalf("error = %q, want it to contain %q", got, want)
 	}
 }
+
+// putRawEntry stores a raw value directly in storage, bypassing JSON encoding.
+func putRawEntry(t *testing.T, storage logical.Storage, key, value string) {
+	t.Helper()
+	if err := storage.Put(context.Background(), &logical.StorageEntry{Key: key, Value: []byte(value)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func putJSONEntry(t *testing.T, storage logical.Storage, key string, value interface{}) {
+	t.Helper()
+	entry, err := logical.StorageEntryJSON(key, value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.Put(context.Background(), entry); err != nil {
+		t.Fatal(err)
+	}
+}
