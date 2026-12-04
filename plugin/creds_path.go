@@ -103,6 +103,9 @@ func (b *backend) rotateCreds(ctx context.Context, req *logical.Request, data *f
 		logger.Error("rotateCreds", "error", err)
 		return nil, err
 	}
+	if cfg == nil {
+		return logical.ErrorResponse("config not found", "config", role.ConfigName), nil
+	}
 
 	username := uuid.New().String()
 	prefix := ""
@@ -181,6 +184,9 @@ func (b *backend) revokeCreds(ctx context.Context, req *logical.Request, data *f
 	if err != nil {
 		logger.Error("revokeCreds", "error", err)
 		return nil, err
+	}
+	if cfg == nil {
+		return logical.ErrorResponse("config not found", "config", role.ConfigName), nil
 	}
 
 	logger.Info("revokeCreds: revoking user", "username", userRaw.(string), "role", role)

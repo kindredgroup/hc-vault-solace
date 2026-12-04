@@ -3,6 +3,8 @@ package solace
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -45,6 +47,18 @@ func rotateCredsWithStorage(be *backend, storage logical.Storage, raw map[string
 func revokeCredsWithStorage(be *backend, storage logical.Storage, raw map[string]interface{}) (*logical.Response, error) {
 	req := &logical.Request{Operation: logical.RevokeOperation, Path: "creds/", Storage: storage, Secret: revokeSecret()}
 	return be.revokeCreds(context.Background(), req, &framework.FieldData{Raw: raw, Schema: be.secretCreds().Fields})
+}
+
+func writeSEMPTestConfig(t *testing.T, storage logical.Storage, host string) {
+	t.Helper()
+	putJSONEntry(t, storage, configStorageKey("default"), &solaceConfig{
+		Name:       "default",
+		SolaceHost: host,
+		SolacePath: SolacePrefix,
+		SolaceUser: "test-user",
+		SolacePwd:  "test-password",
+		DisableTLS: true,
+	})
 }
 
 func rotateTestCreds(t *testing.T, b logical.Backend, cfg *logical.BackendConfig, payload map[string]interface{}) (string, func()) {
@@ -184,6 +198,61 @@ func TestRotateCredsFetchConfigError(t *testing.T) {
 	requireStorageFailure(t, resp, err)
 }
 
+func TestRotateCredsPropagatesCreateUserError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "simulated SEMP failure", http.StatusInternalServerError)
+	}))
+	defer server.Close()
+
+	be, cfg := getTypedBackend(t)
+	createTestRole(t, be, cfg)
+	writeSEMPTestConfig(t, cfg.StorageView, strings.TrimPrefix(server.URL, "http://"))
+
+	resp, err := rotateCredsWithStorage(be, cfg.StorageView, map[string]interface{}{"role": testRoleName})
+	if err == nil {
+		t.Fatal("rotateCreds() error = nil, want create-user SEMP failure")
+	}
+	if resp != nil {
+		t.Fatalf("rotateCreds() response = %v, want nil", resp)
+	}
+}
+
+func TestCredentialOperationsRejectMissingConfig(t *testing.T) {
+	tests := []struct {
+		name string
+		call func(*backend, logical.Storage) (*logical.Response, error)
+	}{
+		{
+			name: "rotate",
+			call: func(be *backend, storage logical.Storage) (*logical.Response, error) {
+				return rotateCredsWithStorage(be, storage, map[string]interface{}{"role": testRoleName})
+			},
+		},
+		{
+			name: "revoke",
+			call: func(be *backend, storage logical.Storage) (*logical.Response, error) {
+				return revokeCredsWithStorage(be, storage, map[string]interface{}{
+					"username": testUser,
+					"role":     testRoleName,
+				})
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			be, cfg := getTypedBackend(t)
+			createTestRole(t, be, cfg)
+			if err := cfg.StorageView.Delete(context.Background(), configStorageKey("default")); err != nil {
+				t.Fatal(err)
+			}
+
+			resp, err := tt.call(be, cfg.StorageView)
+			requireErrorResponse(t, resp, err, "config not found")
+		})
+	}
+}
+
 func TestRevokeCredsMissingUsername(t *testing.T) {
 	b, cfg := getBackend(t)
 	resp, err := revokeTestCreds(b, cfg, map[string]interface{}{"role": testRoleName}, revokeSecret())
@@ -215,6 +284,28 @@ func TestRevokeCredsFetchConfigError(t *testing.T) {
 	storage := &selectiveErrorStorage{Storage: cfg.StorageView, failGetPrefix: confStoragePrefix}
 	resp, err := revokeCredsWithStorage(be, storage, map[string]interface{}{"username": testUser, "role": testRoleName})
 	requireStorageFailure(t, resp, err)
+}
+
+func TestRevokeCredsPropagatesDeleteUserError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "simulated SEMP failure", http.StatusInternalServerError)
+	}))
+	defer server.Close()
+
+	be, cfg := getTypedBackend(t)
+	createTestRole(t, be, cfg)
+	writeSEMPTestConfig(t, cfg.StorageView, strings.TrimPrefix(server.URL, "http://"))
+
+	resp, err := revokeCredsWithStorage(be, cfg.StorageView, map[string]interface{}{
+		"username": testUser,
+		"role":     testRoleName,
+	})
+	if err == nil {
+		t.Fatal("revokeCreds() error = nil, want delete-user SEMP failure")
+	}
+	if resp != nil {
+		t.Fatalf("revokeCreds() response = %v, want nil", resp)
+	}
 }
 
 // selectiveErrorStorage fails Get only for keys with a specific prefix
