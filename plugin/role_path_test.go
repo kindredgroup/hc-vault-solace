@@ -847,17 +847,14 @@ func TestReadRole(t *testing.T) {
 	}
 }
 
-// TestReadRoleExisting tests reading an existing role
-func TestReadRoleExisting(t *testing.T) {
+func createdTestRoleData(t *testing.T) map[string]interface{} {
+	t.Helper()
 	b, cfg := getBackend(t)
-
-	// Create a role first
 	_, err := createRole(b, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Read the role
 	resp, err := callBackend(testRolePath, logical.ReadOperation, b, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -868,29 +865,47 @@ func TestReadRoleExisting(t *testing.T) {
 	if resp.IsError() {
 		t.Fatalf("Read failed: %v", resp.Error())
 	}
+	return resp.Data
+}
 
-	// Verify response contains expected fields
-	if resp.Data["name"] != testRoleName {
-		t.Fatalf("Expected name '%s', got '%s'", testRoleName, resp.Data["name"])
+func TestReadRoleReturnsName(t *testing.T) {
+	if got := createdTestRoleData(t)["name"]; got != testRoleName {
+		t.Errorf("name = %v, want %q", got, testRoleName)
 	}
-	if resp.Data["vpn"] != testVpn() {
-		t.Fatalf("Expected vpn '%s', got '%s'", testVpn(), resp.Data["vpn"])
-	}
-	if resp.Data["config_name"] != "default" {
-		t.Fatalf("Expected config_name 'default', got '%s'", resp.Data["config_name"])
-	}
-	if resp.Data["acl_profile"] != aclProfile() {
-		t.Fatalf("Expected acl_profile '%s', got '%s'", aclProfile(), resp.Data["acl_profile"])
-	}
-	if resp.Data["username_prefix"] != testUserPrefix {
-		t.Fatalf("Expected username_prefix '%s', got '%s'", testUserPrefix, resp.Data["username_prefix"])
-	}
+}
 
-	// Verify boolean fields
-	if _, ok := resp.Data["guaranteed_endpoint_permission_override"].(bool); !ok {
+func TestReadRoleReturnsVpn(t *testing.T) {
+	if got := createdTestRoleData(t)["vpn"]; got != testVpn() {
+		t.Errorf("vpn = %v, want %q", got, testVpn())
+	}
+}
+
+func TestReadRoleReturnsConfigName(t *testing.T) {
+	if got := createdTestRoleData(t)["config_name"]; got != "default" {
+		t.Errorf("config_name = %v, want %q", got, "default")
+	}
+}
+
+func TestReadRoleReturnsACLProfile(t *testing.T) {
+	if got := createdTestRoleData(t)["acl_profile"]; got != aclProfile() {
+		t.Errorf("acl_profile = %v, want %q", got, aclProfile())
+	}
+}
+
+func TestReadRoleReturnsUsernamePrefix(t *testing.T) {
+	if got := createdTestRoleData(t)["username_prefix"]; got != testUserPrefix {
+		t.Errorf("username_prefix = %v, want %q", got, testUserPrefix)
+	}
+}
+
+func TestReadRoleReturnsGEPOAsBool(t *testing.T) {
+	if _, ok := createdTestRoleData(t)["guaranteed_endpoint_permission_override"].(bool); !ok {
 		t.Fatal("guaranteed_endpoint_permission_override should be a bool")
 	}
-	if _, ok := resp.Data["subscription_manager"].(bool); !ok {
+}
+
+func TestReadRoleReturnsSubscriptionManagerAsBool(t *testing.T) {
+	if _, ok := createdTestRoleData(t)["subscription_manager"].(bool); !ok {
 		t.Fatal("subscription_manager should be a bool")
 	}
 }
