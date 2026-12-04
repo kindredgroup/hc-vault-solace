@@ -2,6 +2,7 @@ package solace
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -73,9 +74,37 @@ func (b *backend) secretCreds() *framework.Secret {
 				Description: "Password for username",
 			},
 		},
-		Renew:  b.rotateCreds,
+		Renew:  b.renewCreds,
 		Revoke: b.revokeCreds,
 	}
+}
+
+// renewCreds extends the lease of previously issued credentials. It must never
+// create or replace broker users: doing so would orphan the credentials the
+// client actually holds and defeat lease revocation.
+func (b *backend) renewCreds(ctx context.Context, req *logical.Request, _ *framework.FieldData) (*logical.Response, error) {
+	logger := b.Backend.Logger()
+	logger.Debug("renewCreds", "path", req.Path)
+
+	roleName, ok := req.Secret.InternalData["role"].(string)
+	if !ok {
+		return nil, errors.New("secret is missing role internal data")
+	}
+
+	role, err := b.fetchRole(ctx, req, roleName)
+	if err != nil {
+		logger.Error("renewCreds", "error", err)
+		return nil, err
+	}
+	if role == nil {
+		logger.Error("renewCreds", "role not found", roleName)
+		return logical.ErrorResponse("role not found", "role", roleName), nil
+	}
+
+	resp := &logical.Response{Secret: req.Secret}
+	resp.Secret.TTL = role.TTL * time.Second
+	resp.Secret.MaxTTL = MaxTTL
+	return resp, nil
 }
 
 func (b *backend) rotateCreds(ctx context.Context, req *logical.Request, data *framework.FieldData) (*logical.Response, error) {

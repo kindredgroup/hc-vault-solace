@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	httptransport "github.com/go-openapi/runtime/client"
@@ -169,6 +170,54 @@ func solaceUserExists(t *testing.T, b logical.Backend, username string) bool {
 		t.Fatalf("look up user %q: %v", username, err)
 	}
 	return len(users.Payload.Data) != 0
+}
+
+// renewTestSecret mimics the secret Vault core passes back on lease renewal.
+func renewTestSecret(username string) *logical.Secret {
+	return &logical.Secret{InternalData: map[string]interface{}{
+		"secret_type": SecretType,
+		"username":    username,
+		"role":        testRoleName,
+	}}
+}
+
+func TestRenewCredsExtendsLeaseWithoutCreatingUser(t *testing.T) {
+	var sempCalls int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt32(&sempCalls, 1)
+		http.Error(w, "unexpected SEMP call during renew", http.StatusInternalServerError)
+	}))
+	defer server.Close()
+
+	be, cfg := getTypedBackend(t)
+	createTestRole(t, be, cfg)
+	writeSEMPTestConfig(t, cfg.StorageView, strings.TrimPrefix(server.URL, "http://"))
+
+	const username = "existing-user"
+	resp, err := callBackend("creds/"+testRoleName, logical.RenewOperation,
+		map[string]interface{}{"username": username, "role": testRoleName}, be, cfg, renewTestSecret(username))
+	if err != nil {
+		t.Fatalf("renew: %v", err)
+	}
+	if resp == nil || resp.Secret == nil {
+		t.Fatal("renew: missing secret in response")
+	}
+	if got := resp.Secret.InternalData["username"]; got != username {
+		t.Errorf("renew changed tracked username to %v, want %q", got, username)
+	}
+	if resp.Secret.TTL <= 0 {
+		t.Errorf("renew TTL = %v, want > 0", resp.Secret.TTL)
+	}
+	if calls := atomic.LoadInt32(&sempCalls); calls != 0 {
+		t.Errorf("renew made %d SEMP calls, want 0", calls)
+	}
+}
+
+func TestRenewCredsRoleNotFound(t *testing.T) {
+	be, cfg := getTypedBackend(t)
+	resp, err := callBackend("creds/"+testRoleName, logical.RenewOperation,
+		map[string]interface{}{}, be, cfg, renewTestSecret("existing-user"))
+	requireErrorResponse(t, resp, err, "role not found")
 }
 
 func TestRotateCredsMissingRole(t *testing.T) {
