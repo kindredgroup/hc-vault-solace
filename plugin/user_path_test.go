@@ -1,9 +1,12 @@
 package solace
 
 import (
+	"context"
 	"errors"
 	"testing"
 
+	hclog "github.com/hashicorp/go-hclog"
+	"github.com/hashicorp/vault/sdk/framework"
 	logical "github.com/hashicorp/vault/sdk/logical"
 )
 
@@ -130,6 +133,13 @@ func TestWithRoleAndConfigRejectsNilRole(t *testing.T) {
 	requireErrorResponse(t, resp, err, "withRoleAndConfig: role '' not found")
 }
 
+func TestWithRoleAndConfigRejectsMissingRole(t *testing.T) {
+	be, cfg := getTypedBackend(t)
+	data := &framework.FieldData{Raw: map[string]interface{}{}, Schema: be.pathUser().Fields}
+	resp, err := be.withRoleAndConfig(context.Background(), &logical.Request{Storage: cfg.StorageView}, data, nil)
+	requireErrorResponse(t, resp, err, "Role name is mandatory")
+}
+
 func TestUserPathWithoutUsernameIsUnsupported(t *testing.T) {
 	b, cfg := getBackend(t)
 	_, err := callBackend("user/", logical.ReadOperation, b, cfg)
@@ -145,11 +155,77 @@ func TestWithRoleAndConfigRoleNotFound(t *testing.T) {
 	requireErrorResponse(t, resp, err, "withRoleAndConfig: role 'nonexistent-role' not found")
 }
 
+func TestWithRoleAndConfigPropagatesStorageErrors(t *testing.T) {
+	tests := []struct {
+		name    string
+		storage func(logical.Storage) logical.Storage
+	}{
+		{
+			name: "role lookup",
+			storage: func(storage logical.Storage) logical.Storage {
+				return &errorStorage{Storage: storage, failGet: true}
+			},
+		},
+		{
+			name: "config lookup",
+			storage: func(storage logical.Storage) logical.Storage {
+				return &selectiveErrorStorage{Storage: storage, failGetPrefix: confStoragePrefix}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			be, cfg := getTypedBackend(t)
+			createTestRole(t, be, cfg)
+			data := &framework.FieldData{
+				Raw:    map[string]interface{}{"role": testRoleName},
+				Schema: be.pathUser().Fields,
+			}
+			req := &logical.Request{Storage: tt.storage(cfg.StorageView)}
+
+			resp, err := be.withRoleAndConfig(context.Background(), req, data, nil)
+			requireStorageFailure(t, resp, err)
+		})
+	}
+}
+
 func TestWithRoleAndConfigMissingConfig(t *testing.T) {
 	b, cfg := getBackend(t)
 	createCustomRole(t, b, cfg, "test-role-bad-config", testVpn(), "nonexistent-config")
 	resp, err := callUserPath(b, cfg, logical.ReadOperation, testUser, "test-role-bad-config")
 	requireErrorResponse(t, resp, err, "withRoleAndConfig: config 'nonexistent-config' not found")
+}
+
+func TestUserExCheckAlwaysReportsNotExisting(t *testing.T) {
+	be, _ := getTypedBackend(t)
+	exists, err := be.userExCheck(nil, nil, nil)
+	if err != nil {
+		t.Fatalf("userExCheck() error = %v, want nil", err)
+	}
+	if exists {
+		t.Fatal("userExCheck() = true, want false")
+	}
+}
+
+func TestWithRoleAndConfigRequiresUsername(t *testing.T) {
+	be, cfg := getTypedBackend(t)
+	createTestRole(t, be, cfg)
+	data := &framework.FieldData{
+		Raw:    map[string]interface{}{"role": testRoleName},
+		Schema: be.pathUser().Fields,
+	}
+	req := &logical.Request{Storage: cfg.StorageView}
+	callbackCalled := false
+
+	resp, err := be.withRoleAndConfig(context.Background(), req, data, func(*Role, *solaceConfig, string, hclog.Logger) (*logical.Response, error) {
+		callbackCalled = true
+		return nil, nil
+	})
+	requireErrorResponse(t, resp, err, "missing username")
+	if callbackCalled {
+		t.Fatal("withRoleAndConfig() called callback without a username")
+	}
 }
 
 func TestCreateUserSuccess(t *testing.T) {

@@ -1,6 +1,8 @@
 package solace
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -87,6 +89,59 @@ func TestIsActiveReturnsFalseWithoutHost(t *testing.T) {
 	b, _ := getBackend(t)
 	if isActive(cfg.SolaceHost, cfg, b.Logger()) {
 		t.Fatal("No host, should have failed")
+	}
+}
+
+func TestIsActiveReturnsFalseForNonPrimaryOrInvalidResponses(t *testing.T) {
+	tests := []struct {
+		name       string
+		statusCode int
+		body       string
+	}{
+		{
+			name:       "standby broker",
+			statusCode: http.StatusOK,
+			body:       "<rpc-reply><config-status>Enabled (Standby)</config-status></rpc-reply>",
+		},
+		{
+			name:       "non-OK status",
+			statusCode: http.StatusServiceUnavailable,
+			body:       "<rpc-reply/>",
+		},
+		{
+			name:       "invalid XML",
+			statusCode: http.StatusOK,
+			body:       "not XML",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.statusCode)
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer server.Close()
+
+			cfg := activeTestConfig()
+			cfg.SolaceHost = strings.TrimPrefix(server.URL, "http://")
+			if isActive(cfg.SolaceHost, cfg, log.Default()) {
+				t.Fatal("isActive() = true, want false")
+			}
+		})
+	}
+}
+
+func TestGetPrimarySelectsActiveHost(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("<rpc-reply><config-status>Enabled (Primary)</config-status></rpc-reply>"))
+	}))
+	defer server.Close()
+
+	cfg := activeTestConfig()
+	host := strings.TrimPrefix(server.URL, "http://")
+	if got := getPrimary([]string{host}, cfg, log.Default()); got != host {
+		t.Fatalf("getPrimary() = %q, want %q", got, host)
 	}
 }
 
@@ -205,6 +260,13 @@ func TestParseConfigStatus(t *testing.T) {
 			want:      false,
 			wantErr:   true,
 			errSubstr: "config-status not found",
+		},
+		{
+			name:      "non-string config-status",
+			xmlData:   `<rpc-reply><config-status><value>Primary</value></config-status></rpc-reply>`,
+			want:      false,
+			wantErr:   true,
+			errSubstr: "config-status is not a string",
 		},
 	}
 
