@@ -175,8 +175,6 @@ func (b *backend) rotateCreds(ctx context.Context, req *logical.Request, data *f
 		"username": username,
 		"role":     role.Name,
 	}
-	b.bLock.Lock()
-	defer b.bLock.Unlock()
 	resp := b.Secret(SecretType).Response(secretD, internalD)
 	resp.Secret.MaxTTL = MaxTTL
 
