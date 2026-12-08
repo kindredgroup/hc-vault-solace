@@ -3,9 +3,9 @@ package solace
 import (
 	"context"
 	"fmt"
-	"sync"
 
 	"github.com/hashicorp/vault/sdk/framework"
+	"github.com/hashicorp/vault/sdk/helper/locksutil"
 	logical "github.com/hashicorp/vault/sdk/logical"
 )
 
@@ -28,7 +28,10 @@ func Factory(ctx context.Context, conf *logical.BackendConfig) (logical.Backend,
 }
 
 func newBackend() *backend {
-	b := &backend{}
+	b := &backend{
+		configLocks: locksutil.CreateLocks(),
+		roleLocks:   locksutil.CreateLocks(),
+	}
 
 	b.Backend = &framework.Backend{
 		Help:        solaceHelp,
@@ -58,11 +61,8 @@ func newBackend() *backend {
 
 type backend struct {
 	*framework.Backend
-	// bLock serializes read-modify-write cycles on config and role storage
-	// entries so concurrent updates cannot lose each other's changes.
-	// SEMP calls to Solace are deliberately not covered: Solace handles
-	// concurrent requests on its own.
-	bLock sync.RWMutex
+	configLocks locksutil.StandardLockArray
+	roleLocks   locksutil.StandardLockArray
 }
 
 const solaceHelp = `

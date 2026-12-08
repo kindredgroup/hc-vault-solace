@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/hashicorp/vault/sdk/framework"
+	"github.com/hashicorp/vault/sdk/helper/locksutil"
 	logical "github.com/hashicorp/vault/sdk/logical"
 )
 
@@ -81,8 +82,6 @@ func (b *backend) pathConfigList() *framework.Path {
 
 func (b *backend) listConfigs(ctx context.Context, req *logical.Request, _ *framework.FieldData) (*logical.Response, error) {
 	logger := b.Backend.Logger()
-	b.bLock.RLock()
-	defer b.bLock.RUnlock()
 	confs, err := req.Storage.List(ctx, confStoragePrefix+"/")
 	if err != nil {
 		logger.Error("listConfigs", err)
@@ -107,26 +106,37 @@ func (b *backend) readConfig(ctx context.Context, req *logical.Request, data *fr
 }
 
 func (b *backend) fetchConfig(ctx context.Context, req *logical.Request, data *framework.FieldData) (*solaceConfig, error) {
-	b.bLock.RLock()
-	defer b.bLock.RUnlock()
+	name, ok := configNameFromData(data)
+	if !ok {
+		return b.fetchConfigInternal(ctx, req, data)
+	}
+	lock := locksutil.LockForKey(b.configLocks, name)
+	lock.RLock()
+	defer lock.RUnlock()
 	return b.fetchConfigInternal(ctx, req, data)
 }
 
-// fetchConfigInternal reads a config entry without locking. Callers must hold bLock.
+func configNameFromData(data *framework.FieldData) (string, bool) {
+	nameRaw, ok := data.GetOk("name")
+	if !ok {
+		nameRaw, ok = data.GetOk("config_name")
+	}
+	if !ok {
+		return "", false
+	}
+	return nameRaw.(string), true
+}
+
+// fetchConfigInternal reads a config entry without locking. Callers must hold the config key lock.
 func (b *backend) fetchConfigInternal(ctx context.Context, req *logical.Request, data *framework.FieldData) (*solaceConfig, error) {
 	var dummy solaceConfig
 	logger := b.Backend.Logger()
 	logger.Debug("fetchConfig", "req.Path", req.Path)
 
-	nameRaw, ok := data.GetOk("name")
+	name, ok := configNameFromData(data)
 	if !ok {
-		// Certain callers can pass config_name parameter
-		nameRaw, ok = data.GetOk("config_name")
-		if !ok {
-			return nil, errors.New("Name for specific Solace configuration/backend is required")
-		}
+		return nil, errors.New("Name for specific Solace configuration/backend is required")
 	}
-	name := nameRaw.(string)
 
 	se, err := req.Storage.Get(ctx, configStorageKey(name))
 	if err != nil {
@@ -145,13 +155,18 @@ func (b *backend) fetchConfigInternal(ctx context.Context, req *logical.Request,
 }
 
 func (b *backend) createConfig(ctx context.Context, req *logical.Request, data *framework.FieldData) (*logical.Response, error) {
-	b.bLock.Lock()
-	defer b.bLock.Unlock()
+	nameRaw, ok := data.GetOk("name")
+	if !ok {
+		return b.createConfigInternal(ctx, req, data)
+	}
+	lock := locksutil.LockForKey(b.configLocks, nameRaw.(string))
+	lock.Lock()
+	defer lock.Unlock()
 	return b.createConfigInternal(ctx, req, data)
 }
 
 // createConfigInternal validates and persists a new config without locking.
-// Callers must hold bLock for writing.
+// Callers must hold the config key lock for writing.
 func (b *backend) createConfigInternal(ctx context.Context, req *logical.Request, data *framework.FieldData) (*logical.Response, error) {
 	var solaceCfg solaceConfig
 	logger := b.Backend.Logger()
@@ -190,8 +205,14 @@ func (b *backend) updateConfig(ctx context.Context, req *logical.Request, data *
 
 	// Hold the write lock across the whole read-modify-write cycle so
 	// concurrent updates of the same config cannot lose each other's changes.
-	b.bLock.Lock()
-	defer b.bLock.Unlock()
+	name, ok := configNameFromData(data)
+	if !ok {
+		_, err := b.fetchConfigInternal(ctx, req, data)
+		return nil, err
+	}
+	lock := locksutil.LockForKey(b.configLocks, name)
+	lock.Lock()
+	defer lock.Unlock()
 
 	solaceCfg, err := b.fetchConfigInternal(ctx, req, data)
 	if err != nil {
@@ -223,8 +244,9 @@ func (b *backend) deleteConfig(ctx context.Context, req *logical.Request, data *
 	}
 	name := nameRaw.(string)
 
-	b.bLock.Lock()
-	defer b.bLock.Unlock()
+	lock := locksutil.LockForKey(b.configLocks, name)
+	lock.Lock()
+	defer lock.Unlock()
 	err := req.Storage.Delete(ctx, configStorageKey(name))
 	if err != nil {
 		logger.Error("handleDelete:", "name", name, "delete", err)
@@ -234,12 +256,13 @@ func (b *backend) deleteConfig(ctx context.Context, req *logical.Request, data *
 }
 
 func (b *backend) persistConfig(ctx context.Context, req *logical.Request, cfg *solaceConfig) error {
-	b.bLock.Lock()
-	defer b.bLock.Unlock()
+	lock := locksutil.LockForKey(b.configLocks, cfg.Name)
+	lock.Lock()
+	defer lock.Unlock()
 	return b.persistConfigInternal(ctx, req, cfg)
 }
 
-// persistConfigInternal writes a config entry without locking. Callers must hold bLock.
+// persistConfigInternal writes a config entry without locking. Callers must hold the config key lock.
 func (b *backend) persistConfigInternal(ctx context.Context, req *logical.Request, cfg *solaceConfig) error {
 	logger := b.Backend.Logger()
 	logger.Debug("persistConfig", "config", cfg)

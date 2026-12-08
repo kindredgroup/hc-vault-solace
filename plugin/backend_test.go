@@ -270,3 +270,19 @@ func (s *rendezvousStorage) Get(ctx context.Context, key string) (*logical.Stora
 	}
 	return s.Storage.Get(ctx, key)
 }
+
+type gatedGetStorage struct {
+	logical.Storage
+	arrived chan string
+	release chan struct{}
+}
+
+func (s *gatedGetStorage) Get(ctx context.Context, key string) (*logical.StorageEntry, error) {
+	s.arrived <- key
+	select {
+	case <-s.release:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return s.Storage.Get(ctx, key)
+}

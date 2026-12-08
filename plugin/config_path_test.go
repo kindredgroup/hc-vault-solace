@@ -293,6 +293,74 @@ func TestConcurrentConfigUpdatesPreserveBothChanges(t *testing.T) {
 	}
 }
 
+func TestConfigUpdatesForDifferentKeysRunConcurrently(t *testing.T) {
+	be, cfg := getTypedBackend(t)
+	for _, name := range []string{"configA", "configB"} {
+		putJSONEntry(t, cfg.StorageView, configStorageKey(name), &solaceConfig{
+			Name:       name,
+			SolaceHost: "initial",
+			SolacePath: SolacePrefix,
+			SolaceUser: "user",
+			SolacePwd:  "password",
+		})
+	}
+
+	store := &gatedGetStorage{
+		Storage: cfg.StorageView,
+		arrived: make(chan string, 2),
+		release: make(chan struct{}),
+	}
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(store.release) }) }
+	var wg sync.WaitGroup
+	defer func() {
+		release()
+		wg.Wait()
+	}()
+
+	for _, update := range []struct {
+		name string
+		host string
+	}{
+		{"configA", "hostA"},
+		{"configB", "hostB"},
+	} {
+		update := update
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			resp, err := be.updateConfig(context.Background(), &logical.Request{Storage: store}, configData(be, map[string]interface{}{
+				"name": update.name, "host": update.host,
+			}))
+			if err != nil {
+				t.Error(err)
+			} else if resp.IsError() {
+				t.Error(resp.Error())
+			}
+		}()
+	}
+
+	for i := 0; i < 2; i++ {
+		select {
+		case <-store.arrived:
+		case <-time.After(time.Second):
+			t.Fatal("updates for different config keys were serialized")
+		}
+	}
+	release()
+	wg.Wait()
+
+	for name, wantHost := range map[string]string{"configA": "hostA", "configB": "hostB"} {
+		got, err := be.fetchConfig(context.Background(), &logical.Request{Storage: cfg.StorageView}, configData(be, map[string]interface{}{"name": name}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.SolaceHost != wantHost {
+			t.Errorf("%s host = %q, want %q", name, got.SolaceHost, wantHost)
+		}
+	}
+}
+
 func TestUpdateConfigFetchError(t *testing.T) {
 	be, cfg := getTypedBackend(t)
 	failStore := &errorStorage{Storage: cfg.StorageView, failGet: true}

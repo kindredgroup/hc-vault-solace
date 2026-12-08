@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/hashicorp/vault/sdk/framework"
+	"github.com/hashicorp/vault/sdk/helper/locksutil"
 	logical "github.com/hashicorp/vault/sdk/logical"
 	"time"
 )
@@ -90,8 +91,6 @@ func (b *backend) pathRoleList() *framework.Path {
 
 func (b *backend) listRoles(ctx context.Context, req *logical.Request, _ *framework.FieldData) (*logical.Response, error) {
 	logger := b.Backend.Logger()
-	b.bLock.RLock()
-	defer b.bLock.RUnlock()
 	roles, err := req.Storage.List(ctx, roleStoragePrefix+"/")
 	if err != nil {
 		logger.Error("listRoles", err)
@@ -102,12 +101,13 @@ func (b *backend) listRoles(ctx context.Context, req *logical.Request, _ *framew
 }
 
 func (b *backend) fetchRole(ctx context.Context, req *logical.Request, name string) (*Role, error) {
-	b.bLock.RLock()
-	defer b.bLock.RUnlock()
+	lock := locksutil.LockForKey(b.roleLocks, name)
+	lock.RLock()
+	defer lock.RUnlock()
 	return b.fetchRoleInternal(ctx, req, name)
 }
 
-// fetchRoleInternal reads a role entry without locking. Callers must hold bLock.
+// fetchRoleInternal reads a role entry without locking. Callers must hold the role key lock.
 func (b *backend) fetchRoleInternal(ctx context.Context, req *logical.Request, name string) (*Role, error) {
 	var role Role
 
@@ -153,12 +153,17 @@ func (b *backend) fetchRoleInternal(ctx context.Context, req *logical.Request, n
 }
 
 func (b *backend) readRole(ctx context.Context, req *logical.Request, data *framework.FieldData) (*logical.Response, error) {
-	b.bLock.RLock()
-	defer b.bLock.RUnlock()
+	nameRaw, ok := data.GetOk("name")
+	if !ok {
+		return b.readRoleInternal(ctx, req, data)
+	}
+	lock := locksutil.LockForKey(b.roleLocks, nameRaw.(string))
+	lock.RLock()
+	defer lock.RUnlock()
 	return b.readRoleInternal(ctx, req, data)
 }
 
-// readRoleInternal reads a role without locking. Callers must hold bLock.
+// readRoleInternal reads a role without locking. Callers must hold the role key lock.
 func (b *backend) readRoleInternal(ctx context.Context, req *logical.Request, data *framework.FieldData) (*logical.Response, error) {
 	logger := b.Backend.Logger()
 	logger.Debug("readRole:", "req.Path", req.Path)
@@ -184,13 +189,18 @@ func (b *backend) readRoleInternal(ctx context.Context, req *logical.Request, da
 }
 
 func (b *backend) createRole(ctx context.Context, req *logical.Request, data *framework.FieldData) (*logical.Response, error) {
-	b.bLock.Lock()
-	defer b.bLock.Unlock()
+	nameRaw, ok := data.GetOk("name")
+	if !ok {
+		return b.createRoleInternal(ctx, req, data)
+	}
+	lock := locksutil.LockForKey(b.roleLocks, nameRaw.(string))
+	lock.Lock()
+	defer lock.Unlock()
 	return b.createRoleInternal(ctx, req, data)
 }
 
 // createRoleInternal validates and persists a new role without locking.
-// Callers must hold bLock for writing.
+// Callers must hold the role key lock for writing.
 func (b *backend) createRoleInternal(ctx context.Context, req *logical.Request, data *framework.FieldData) (*logical.Response, error) {
 	logger := b.Backend.Logger()
 	logger.Debug("createRole:", "path", req.Path, "req.Data", req.Data)
@@ -235,13 +245,21 @@ func (b *backend) createRoleInternal(ctx context.Context, req *logical.Request, 
 }
 
 func (b *backend) updateRole(ctx context.Context, req *logical.Request, data *framework.FieldData) (*logical.Response, error) {
-	logger := b.Backend.Logger()
-	logger.Debug("updateRole:", "path", req.Path, "req.Data", req.Data)
-
 	// Hold the write lock across the whole read-modify-write cycle so
 	// concurrent updates of the same role cannot lose each other's changes.
-	b.bLock.Lock()
-	defer b.bLock.Unlock()
+	nameRaw, ok := data.GetOk("name")
+	if !ok {
+		return b.updateRoleInternal(ctx, req, data)
+	}
+	lock := locksutil.LockForKey(b.roleLocks, nameRaw.(string))
+	lock.Lock()
+	defer lock.Unlock()
+	return b.updateRoleInternal(ctx, req, data)
+}
+
+func (b *backend) updateRoleInternal(ctx context.Context, req *logical.Request, data *framework.FieldData) (*logical.Response, error) {
+	logger := b.Backend.Logger()
+	logger.Debug("updateRole:", "path", req.Path, "req.Data", req.Data)
 
 	resp, err := b.readRoleInternal(ctx, req, data)
 	if err != nil {
@@ -328,8 +346,9 @@ func (b *backend) deleteRole(ctx context.Context, req *logical.Request, data *fr
 		return logical.ErrorResponse("role name is required"), nil
 	}
 
-	b.bLock.Lock()
-	defer b.bLock.Unlock()
+	lock := locksutil.LockForKey(b.roleLocks, name.(string))
+	lock.Lock()
+	defer lock.Unlock()
 	err := req.Storage.Delete(ctx, roleStoragePath(name.(string)))
 	if err != nil {
 		logger.Error("deleteRole", "Storage.Delete", err)

@@ -214,6 +214,75 @@ func TestConcurrentRoleUpdatesPreserveBothChanges(t *testing.T) {
 	}
 }
 
+func TestRoleUpdatesForDifferentKeysRunConcurrently(t *testing.T) {
+	be, cfg := getTypedBackend(t)
+	for _, name := range []string{"roleA", "roleB"} {
+		putJSONEntry(t, cfg.StorageView, roleStoragePath(name), &Role{
+			Name:          name,
+			Vpn:           "vpn",
+			TTL:           time.Minute,
+			ConfigName:    "default",
+			ACLProfile:    "initial",
+			ClientProfile: "client",
+		})
+	}
+
+	store := &gatedGetStorage{
+		Storage: cfg.StorageView,
+		arrived: make(chan string, 2),
+		release: make(chan struct{}),
+	}
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(store.release) }) }
+	var wg sync.WaitGroup
+	defer func() {
+		release()
+		wg.Wait()
+	}()
+
+	for _, update := range []struct {
+		name string
+		acl  string
+	}{
+		{"roleA", "aclA"},
+		{"roleB", "aclB"},
+	} {
+		update := update
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			resp, err := be.updateRole(context.Background(), &logical.Request{Storage: store}, roleData(be, map[string]interface{}{
+				"name": update.name, "acl_profile": update.acl,
+			}))
+			if err != nil {
+				t.Error(err)
+			} else if resp.IsError() {
+				t.Error(resp.Error())
+			}
+		}()
+	}
+
+	for i := 0; i < 2; i++ {
+		select {
+		case <-store.arrived:
+		case <-time.After(time.Second):
+			t.Fatal("updates for different role keys were serialized")
+		}
+	}
+	release()
+	wg.Wait()
+
+	for name, wantACL := range map[string]string{"roleA": "aclA", "roleB": "aclB"} {
+		got, err := be.fetchRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.ACLProfile != wantACL {
+			t.Errorf("%s ACL profile = %q, want %q", name, got.ACLProfile, wantACL)
+		}
+	}
+}
+
 // errorStorage is a configurable storage that can fail on specific operations
 type errorStorage struct {
 	logical.Storage
