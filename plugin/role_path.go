@@ -102,11 +102,16 @@ func (b *backend) listRoles(ctx context.Context, req *logical.Request, _ *framew
 }
 
 func (b *backend) fetchRole(ctx context.Context, req *logical.Request, name string) (*Role, error) {
+	b.bLock.RLock()
+	defer b.bLock.RUnlock()
+	return b.fetchRoleInternal(ctx, req, name)
+}
+
+// fetchRoleInternal reads a role entry without locking. Callers must hold bLock.
+func (b *backend) fetchRoleInternal(ctx context.Context, req *logical.Request, name string) (*Role, error) {
 	var role Role
 
-	b.bLock.RLock()
 	se, err := req.Storage.Get(ctx, roleStoragePath(name))
-	b.bLock.RUnlock()
 
 	if err != nil {
 		return nil, err
@@ -148,6 +153,13 @@ func (b *backend) fetchRole(ctx context.Context, req *logical.Request, name stri
 }
 
 func (b *backend) readRole(ctx context.Context, req *logical.Request, data *framework.FieldData) (*logical.Response, error) {
+	b.bLock.RLock()
+	defer b.bLock.RUnlock()
+	return b.readRoleInternal(ctx, req, data)
+}
+
+// readRoleInternal reads a role without locking. Callers must hold bLock.
+func (b *backend) readRoleInternal(ctx context.Context, req *logical.Request, data *framework.FieldData) (*logical.Response, error) {
 	logger := b.Backend.Logger()
 	logger.Debug("readRole:", "req.Path", req.Path)
 
@@ -156,7 +168,7 @@ func (b *backend) readRole(ctx context.Context, req *logical.Request, data *fram
 		return logical.ErrorResponse("role name is required"), nil
 	}
 	name := nameRaw.(string)
-	role, err := b.fetchRole(ctx, req, name)
+	role, err := b.fetchRoleInternal(ctx, req, name)
 	if err != nil {
 		logger.Error("readRole:", "error ", err)
 		return nil, err

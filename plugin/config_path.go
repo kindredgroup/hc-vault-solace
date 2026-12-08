@@ -107,6 +107,13 @@ func (b *backend) readConfig(ctx context.Context, req *logical.Request, data *fr
 }
 
 func (b *backend) fetchConfig(ctx context.Context, req *logical.Request, data *framework.FieldData) (*solaceConfig, error) {
+	b.bLock.RLock()
+	defer b.bLock.RUnlock()
+	return b.fetchConfigInternal(ctx, req, data)
+}
+
+// fetchConfigInternal reads a config entry without locking. Callers must hold bLock.
+func (b *backend) fetchConfigInternal(ctx context.Context, req *logical.Request, data *framework.FieldData) (*solaceConfig, error) {
 	var dummy solaceConfig
 	logger := b.Backend.Logger()
 	logger.Debug("fetchConfig", "req.Path", req.Path)
@@ -121,8 +128,6 @@ func (b *backend) fetchConfig(ctx context.Context, req *logical.Request, data *f
 	}
 	name := nameRaw.(string)
 
-	b.bLock.RLock()
-	defer b.bLock.RUnlock()
 	se, err := req.Storage.Get(ctx, configStorageKey(name))
 	if err != nil {
 		logger.Error("fetchConfig", "storage entry -> error", err)
@@ -216,10 +221,15 @@ func (b *backend) deleteConfig(ctx context.Context, req *logical.Request, data *
 }
 
 func (b *backend) persistConfig(ctx context.Context, req *logical.Request, cfg *solaceConfig) error {
-	logger := b.Backend.Logger()
-	logger.Debug("persistConfig", "config", cfg)
 	b.bLock.Lock()
 	defer b.bLock.Unlock()
+	return b.persistConfigInternal(ctx, req, cfg)
+}
+
+// persistConfigInternal writes a config entry without locking. Callers must hold bLock.
+func (b *backend) persistConfigInternal(ctx context.Context, req *logical.Request, cfg *solaceConfig) error {
+	logger := b.Backend.Logger()
+	logger.Debug("persistConfig", "config", cfg)
 	se, _ := logical.StorageEntryJSON(configStorageKey(cfg.Name), cfg)
 
 	if err := req.Storage.Put(ctx, se); err != nil {
