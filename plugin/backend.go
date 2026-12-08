@@ -16,6 +16,18 @@ const (
 
 // Factory creates and configures backend for the plugin main method.
 func Factory(ctx context.Context, conf *logical.BackendConfig) (logical.Backend, error) {
+	if conf == nil {
+		return nil, fmt.Errorf("configuration passed into backend is nil")
+	}
+
+	b := newBackend()
+	b.Backend.Setup(ctx, conf)
+	b.Backend.Logger().Debug("SolaceFactory", "paths", b.Backend.Paths)
+
+	return b, nil
+}
+
+func newBackend() *backend {
 	b := &backend{}
 
 	b.Backend = &framework.Backend{
@@ -27,31 +39,21 @@ func Factory(ctx context.Context, conf *logical.BackendConfig) (logical.Backend,
 				"role/",
 			},
 		},
-		Paths: framework.PathAppend(
-			[]*framework.Path{
-				b.pathSolaceConfig(),
-				b.pathCreds(),
-				b.pathRole(),
-				b.pathUser(),
-				b.pathRoleList(),
-				b.pathConfigList(),
-			},
-		),
+		Paths: []*framework.Path{
+			b.pathSolaceConfig(),
+			b.pathCreds(),
+			b.pathRole(),
+			b.pathUser(),
+			b.pathRoleList(),
+			b.pathConfigList(),
+		},
 		Secrets: []*framework.Secret{
 			b.secretCreds(),
 		},
 		RunningVersion: pluginVersion,
 	}
 
-	if conf == nil {
-		return nil, fmt.Errorf("configuration passed into backend is nil")
-	}
-
-	b.Backend.Setup(ctx, conf)
-	logger := b.Backend.Logger()
-	logger.Debug("SolaceFactory", "paths", b.Backend.Paths)
-
-	return b, nil
+	return b
 }
 
 type backend struct {
