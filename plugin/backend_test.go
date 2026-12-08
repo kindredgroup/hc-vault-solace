@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	log "github.com/hashicorp/go-hclog"
 	logical "github.com/hashicorp/vault/sdk/logical"
@@ -234,4 +236,37 @@ func putJSONEntry(t *testing.T, storage logical.Storage, key string, value inter
 	if err := storage.Put(context.Background(), entry); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// rendezvousStorage makes lost updates deterministic: each Get blocks until
+// `parties` Gets have arrived, so concurrent read-modify-write cycles are
+// forced to read the same snapshot. The timeout lets correctly serialized
+// callers (second reader never arrives while the first holds a write lock)
+// proceed alone.
+type rendezvousStorage struct {
+	logical.Storage
+	timeout time.Duration
+
+	mu      sync.Mutex
+	arrived int
+	parties int
+	ready   chan struct{}
+}
+
+func newRendezvousStorage(s logical.Storage, parties int, timeout time.Duration) *rendezvousStorage {
+	return &rendezvousStorage{Storage: s, parties: parties, timeout: timeout, ready: make(chan struct{})}
+}
+
+func (s *rendezvousStorage) Get(ctx context.Context, key string) (*logical.StorageEntry, error) {
+	s.mu.Lock()
+	s.arrived++
+	if s.arrived == s.parties {
+		close(s.ready)
+	}
+	s.mu.Unlock()
+	select {
+	case <-s.ready:
+	case <-time.After(s.timeout):
+	}
+	return s.Storage.Get(ctx, key)
 }

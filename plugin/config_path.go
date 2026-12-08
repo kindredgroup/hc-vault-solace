@@ -145,6 +145,14 @@ func (b *backend) fetchConfigInternal(ctx context.Context, req *logical.Request,
 }
 
 func (b *backend) createConfig(ctx context.Context, req *logical.Request, data *framework.FieldData) (*logical.Response, error) {
+	b.bLock.Lock()
+	defer b.bLock.Unlock()
+	return b.createConfigInternal(ctx, req, data)
+}
+
+// createConfigInternal validates and persists a new config without locking.
+// Callers must hold bLock for writing.
+func (b *backend) createConfigInternal(ctx context.Context, req *logical.Request, data *framework.FieldData) (*logical.Response, error) {
 	var solaceCfg solaceConfig
 	logger := b.Backend.Logger()
 	logger.Debug("createConfig", "path", req.Path)
@@ -169,7 +177,7 @@ func (b *backend) createConfig(ctx context.Context, req *logical.Request, data *
 		solaceCfg.SolacePath = SolacePrefix
 	}
 	logger.Trace("createConfig", "persisting config", solaceCfg)
-	if err := b.persistConfig(ctx, req, &solaceCfg); err != nil {
+	if err := b.persistConfigInternal(ctx, req, &solaceCfg); err != nil {
 		return logical.ErrorResponse("Persisting config failed"), nil
 	}
 	return &logical.Response{
@@ -180,19 +188,24 @@ func (b *backend) createConfig(ctx context.Context, req *logical.Request, data *
 func (b *backend) updateConfig(ctx context.Context, req *logical.Request, data *framework.FieldData) (*logical.Response, error) {
 	logger := b.Backend.Logger()
 
-	solaceCfg, err := b.fetchConfig(ctx, req, data)
+	// Hold the write lock across the whole read-modify-write cycle so
+	// concurrent updates of the same config cannot lose each other's changes.
+	b.bLock.Lock()
+	defer b.bLock.Unlock()
+
+	solaceCfg, err := b.fetchConfigInternal(ctx, req, data)
 	if err != nil {
 		logger.Debug("updateConfig", "fetch error", err)
 		return nil, err
 	}
 	if solaceCfg == nil {
 		logger.Debug("updateConfig: didn't get config from storage, creating")
-		return b.createConfig(ctx, req, data)
+		return b.createConfigInternal(ctx, req, data)
 	}
 	solaceCfg.fromData(data)
 
 	logger.Debug("updateConfig", "persisting config = ", solaceCfg)
-	if err := b.persistConfig(ctx, req, solaceCfg); err != nil {
+	if err := b.persistConfigInternal(ctx, req, solaceCfg); err != nil {
 		return logical.ErrorResponse("Persisting config failed"), nil
 	}
 	return &logical.Response{

@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	hclog "github.com/hashicorp/go-hclog"
 	"github.com/hashicorp/vault/sdk/framework"
@@ -248,6 +250,46 @@ func TestUpdateConfig(t *testing.T) {
 	data := requireResponseData(t, "read config", resp, err)
 	if data["solace_user"] != updatedUser {
 		t.Fatal("Got user = " + data["solace_user"].(string) + ", need " + updatedUser)
+	}
+}
+
+// TestConcurrentConfigUpdatesPreserveBothChanges verifies the whole
+// read-modify-write cycle of updateConfig is atomic: two concurrent updates
+// of different fields on the same config must both survive.
+func TestConcurrentConfigUpdatesPreserveBothChanges(t *testing.T) {
+	be, cfg := getTypedBackend(t)
+	putJSONEntry(t, cfg.StorageView, configStorageKey("raceconf"), &solaceConfig{
+		Name:       "raceconf",
+		SolaceHost: "host0",
+		SolacePath: SolacePrefix,
+		SolaceUser: "user0",
+		SolacePwd:  "pwd0",
+	})
+
+	store := newRendezvousStorage(cfg.StorageView, 2, time.Second)
+	var wg sync.WaitGroup
+	update := func(raw map[string]interface{}) {
+		defer wg.Done()
+		resp, err := be.updateConfig(context.Background(), &logical.Request{Storage: store}, configData(be, raw))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if resp.IsError() {
+			t.Error(resp.Error())
+		}
+	}
+	wg.Add(2)
+	go update(map[string]interface{}{"name": "raceconf", "username": "userA"})
+	go update(map[string]interface{}{"name": "raceconf", "host": "hostB"})
+	wg.Wait()
+
+	got, err := be.fetchConfig(context.Background(), &logical.Request{Storage: cfg.StorageView}, configData(be, map[string]interface{}{"name": "raceconf"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SolaceUser != "userA" || got.SolaceHost != "hostB" {
+		t.Fatalf("lost update: got user=%q host=%q, want user=%q host=%q", got.SolaceUser, got.SolaceHost, "userA", "hostB")
 	}
 }
 
