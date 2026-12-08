@@ -58,7 +58,10 @@ func newBackend() *backend {
 
 type backend struct {
 	*framework.Backend
-	// Locks access to the Vault. Solace is believed to be able to handle concurrent requests.
+	// bLock serializes read-modify-write cycles on config and role storage
+	// entries so concurrent updates cannot lose each other's changes.
+	// SEMP calls to Solace are deliberately not covered: Solace handles
+	// concurrent requests on its own.
 	bLock sync.RWMutex
 }
 

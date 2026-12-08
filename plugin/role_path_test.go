@@ -3,6 +3,7 @@ package solace
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -169,6 +170,47 @@ func TestListRolesAfterDelete(t *testing.T) {
 		if k == roleName {
 			t.Fatal("Deleted role should not be in list")
 		}
+	}
+}
+
+// TestConcurrentRoleUpdatesPreserveBothChanges verifies the whole
+// read-modify-write cycle of updateRole is atomic: two concurrent updates
+// of different fields on the same role must both survive.
+func TestConcurrentRoleUpdatesPreserveBothChanges(t *testing.T) {
+	be, cfg := getTypedBackend(t)
+	putJSONEntry(t, cfg.StorageView, roleStoragePath("racerole"), &Role{
+		Name:          "racerole",
+		Vpn:           "vpn0",
+		TTL:           60,
+		ConfigName:    "default",
+		ACLProfile:    "acl0",
+		ClientProfile: "cp0",
+	})
+
+	store := newRendezvousStorage(cfg.StorageView, 2, time.Second)
+	var wg sync.WaitGroup
+	update := func(raw map[string]interface{}) {
+		defer wg.Done()
+		resp, err := be.updateRole(context.Background(), &logical.Request{Storage: store}, roleData(be, raw))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if resp.IsError() {
+			t.Error(resp.Error())
+		}
+	}
+	wg.Add(2)
+	go update(map[string]interface{}{"name": "racerole", "acl_profile": "aclA"})
+	go update(map[string]interface{}{"name": "racerole", "client_profile": "cpB"})
+	wg.Wait()
+
+	got, err := be.fetchRole(context.Background(), &logical.Request{Storage: cfg.StorageView}, "racerole")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ACLProfile != "aclA" || got.ClientProfile != "cpB" {
+		t.Fatalf("lost update: got acl=%q client_profile=%q, want acl=%q client_profile=%q", got.ACLProfile, got.ClientProfile, "aclA", "cpB")
 	}
 }
 

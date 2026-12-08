@@ -184,6 +184,14 @@ func (b *backend) readRoleInternal(ctx context.Context, req *logical.Request, da
 }
 
 func (b *backend) createRole(ctx context.Context, req *logical.Request, data *framework.FieldData) (*logical.Response, error) {
+	b.bLock.Lock()
+	defer b.bLock.Unlock()
+	return b.createRoleInternal(ctx, req, data)
+}
+
+// createRoleInternal validates and persists a new role without locking.
+// Callers must hold bLock for writing.
+func (b *backend) createRoleInternal(ctx context.Context, req *logical.Request, data *framework.FieldData) (*logical.Response, error) {
 	logger := b.Backend.Logger()
 	logger.Debug("createRole:", "path", req.Path, "req.Data", req.Data)
 
@@ -215,8 +223,6 @@ func (b *backend) createRole(ctx context.Context, req *logical.Request, data *fr
 		return logical.ErrorResponse("createRole", "error", err), nil
 	}
 
-	b.bLock.Lock()
-	defer b.bLock.Unlock()
 	err = req.Storage.Put(ctx, entry)
 	if err != nil {
 		return logical.ErrorResponse("createRole", "error", err), nil
@@ -231,13 +237,19 @@ func (b *backend) createRole(ctx context.Context, req *logical.Request, data *fr
 func (b *backend) updateRole(ctx context.Context, req *logical.Request, data *framework.FieldData) (*logical.Response, error) {
 	logger := b.Backend.Logger()
 	logger.Debug("updateRole:", "path", req.Path, "req.Data", req.Data)
-	resp, err := b.readRole(ctx, req, data)
+
+	// Hold the write lock across the whole read-modify-write cycle so
+	// concurrent updates of the same role cannot lose each other's changes.
+	b.bLock.Lock()
+	defer b.bLock.Unlock()
+
+	resp, err := b.readRoleInternal(ctx, req, data)
 	if err != nil {
 		logger.Error("updateRole", err)
 		return logical.ErrorResponse("updateRole", "error", err), nil
 	}
 	if resp == nil {
-		return b.createRole(ctx, req, data)
+		return b.createRoleInternal(ctx, req, data)
 	}
 	if resp.IsError() {
 		logger.Error("updateRole", "error", resp.Error())
@@ -296,8 +308,6 @@ func (b *backend) updateRole(ctx context.Context, req *logical.Request, data *fr
 
 	entry, _ := logical.StorageEntryJSON(roleStoragePath(role.Name), role)
 
-	b.bLock.Lock()
-	defer b.bLock.Unlock()
 	err = req.Storage.Put(ctx, entry)
 	if err != nil {
 		logger.Error("updateRole", "Storage.Put", err)
